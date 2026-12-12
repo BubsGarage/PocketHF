@@ -1,0 +1,93 @@
+import com.bubsgarage.pockethf.core.*;
+
+import java.io.*;
+import java.util.Random;
+
+/** CW decoder checks: keyer loopback in noise at several speeds and tones, and ZBM2's real 22 WPM recording. */
+public class CwTest {
+    static int fails = 0;
+
+    public static void main(String[] a) throws Exception {
+        String msg = "CQ CQ DE N0CALL N0CALL PSE K  N0CALL DE W1AW UR RST 579 579 NAME BOB QTH NEWINGTON CT BK";
+        double[][] cases = {{20, 700, 20, 0}, {13, 600, 10, 0}, {28, 850, 10, 0}, {18, 1200, 3, 0}, {22, 500, 3, 1}, {16, 900, 6, 1}};
+        for (double[] c : cases) loop(msg, c[0], c[1], c[2], c[3] > 0);
+        if (a.length > 0) wav(new File(a[0]));
+        System.out.println(fails == 0 ? "ALL PASSED" : fails + " FAILED");
+        if (fails > 0) System.exit(1);
+    }
+
+    /** snrDb in a 500 Hz bandwidth, like ZBM2's S/N. */
+    static void loop(String msg, double wpm, double hz, double snrDb, boolean tapped) {
+        int fs = 12000;
+        float[] s = CwKeyer.synthesize(msg + "  ", wpm, hz, fs).samples;
+        Random r = new Random(7);
+        // tone amplitude A: power A^2/2; noise sigma^2 over 6 kHz -> 500 Hz share = sigma^2/12
+        double amp = 0.3, sigma = Math.sqrt(amp * amp / 2 / Math.pow(10, snrDb / 10) * 12);
+        float[] x = new float[s.length + fs * 2];
+        for (int i = 0; i < x.length; i++) x[i] = (float) ((i < s.length ? s[i] * amp : 0) + r.nextGaussian() * sigma);
+        CwDecoder d = new CwDecoder(fs, 1000);   // starts off-tune: auto tone must find it
+        if (tapped) d.tuneTo(hz + 30, true);      // operator tapped the waterfall, one column off
+        StringBuilder got = new StringBuilder();
+        d.setSink(got::append);
+        // a second of band noise first, like tuning in
+        float[] pre = new float[fs];
+        for (int i = 0; i < pre.length; i++) pre[i] = (float) (r.nextGaussian() * sigma);
+        feed(d, pre);
+        feed(d, x);
+        d.flush();
+        String g = got.toString().trim().replaceAll(" +", " ");
+        String want = msg.replaceAll(" +", " ");
+        double cer = cer(want, g);
+        boolean ok = cer < (snrDb >= 10 ? 0.05 : snrDb >= 0 ? 0.12 : 0.25) && Math.abs(d.wpm() - wpm) < wpm * 0.2;
+        System.out.printf("  %2.0f WPM %4.0f Hz %+3.0f dB%s -> tone %4.0f, %4.1f WPM, char errors %4.1f%% %s%n    %s%n",
+                wpm, hz, snrDb, tapped ? " tap" : "    ", d.tone(), d.wpm(), cer * 100, ok ? "ok" : "BAD", g);
+        if (!ok) fails++;
+    }
+
+    static void feed(CwDecoder d, float[] x) {
+        float[] chunk = new float[600];
+        for (int p = 0; p < x.length; p += chunk.length) {
+            int n = Math.min(chunk.length, x.length - p);
+            System.arraycopy(x, p, chunk, 0, n);
+            d.process(chunk, n);
+        }
+    }
+
+    static void wav(File f) throws Exception {
+        byte[] b = java.nio.file.Files.readAllBytes(f.toPath());
+        int ch = (b[22] & 0xff), rate = (b[24] & 0xff) | (b[25] & 0xff) << 8 | (b[26] & 0xff) << 16, bits = b[34];
+        int data = 12;
+        while (!(b[data] == 'd' && b[data + 1] == 'a' && b[data + 2] == 't' && b[data + 3] == 'a')) {
+            int len = (b[data + 4] & 0xff) | (b[data + 5] & 0xff) << 8 | (b[data + 6] & 0xff) << 16;
+            data += 8 + len;
+        }
+        data += 8;
+        int n = (b.length - data) / (2 * ch);
+        short[] pcm = new short[n];
+        for (int i = 0; i < n; i++) pcm[i] = (short) ((b[data + i * 2 * ch] & 0xff) | b[data + i * 2 * ch + 1] << 8);
+        Resampler rs = new Resampler(rate);
+        float[] out = new float[(int) ((long) n * 12000 / rate) + 64];
+        int w = rs.process(pcm, n, out);
+        CwDecoder d = new CwDecoder(12000);
+        StringBuilder got = new StringBuilder();
+        d.setSink(got::append);
+        float[] x = java.util.Arrays.copyOf(out, w);
+        feed(d, x);
+        feed(d, new float[12000]);
+        d.flush();
+        String g = got.toString().trim();
+        System.out.printf("  %s (%d Hz, %d bit): tone %.0f Hz, %.1f WPM%n    %s%n", f.getName(), rate, bits, d.tone(), d.wpm(), g);
+        boolean ok = Math.abs(d.wpm() - 22) < 3 && g.length() > 20;
+        if (!ok) fails++;
+    }
+
+    static double cer(String a, String b) {
+        int[][] dp = new int[a.length() + 1][b.length() + 1];
+        for (int i = 0; i <= a.length(); i++) dp[i][0] = i;
+        for (int j = 0; j <= b.length(); j++) dp[0][j] = j;
+        for (int i = 1; i <= a.length(); i++)
+            for (int j = 1; j <= b.length(); j++)
+                dp[i][j] = Math.min(Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1), dp[i - 1][j - 1] + (a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1));
+        return (double) dp[a.length()][b.length()] / a.length();
+    }
+}
