@@ -4,7 +4,7 @@ HF digital modes on an Android phone, by **Hamer Radio Labs** (Bub's Garage).
 The phone does everything: radio audio goes through a DigiRig to PocketHF, and PocketHF
 decodes it and transmits back. No computer in the chain, and no internet needed.
 
-**Version 1.0.0**: FT8, FT4, JS8, CW, RTTY and PSK31, receive and transmit, with POTA logging. Works off grid.
+**Version 1.0.1**: FT8, FT4, JS8, CW, RTTY and PSK31, receive and transmit, with POTA logging. Works off grid.
 
 ## What it does
 
@@ -21,6 +21,7 @@ decodes it and transmits back. No computer in the chain, and no internet needed.
 - Pick a station and type to it, or tap CQ, heartbeat, SNR?, GRID?, HEARING?, ACK, 73
 - Stored messages (MSG, checksummed like JS8Call) and AUTO answers to SNR?, GRID? and HEARING?
 - Messages to you are highlighted and buzz the phone; contacts log as MFSK / JS8
+- GhostNet presets: 80m 3.575, 40m 7.107 and 20m 14.107, with @GHOSTNET traffic highlighted
 
 **CW, RTTY and PSK31**
 - Tap a signal on the waterfall to copy it; CW finds the strongest signal and matches its speed by itself

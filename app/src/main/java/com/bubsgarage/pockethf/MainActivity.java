@@ -188,6 +188,7 @@ public class MainActivity extends Activity implements Receiver.Listener, TxEngin
         locator = new Locator(this, this::onGpsGrid);
         Alerts.init(this);
         Js8Session.get().init(this);
+        setGhostnet(prefs.getBoolean(KEY_GHOSTNET, false));
         TxEngine tx = TxEngine.get();
         tx.levelPercent = prefs.getInt(KEY_TX_LEVEL, 30);
         tx.txHz = prefs.getInt(KEY_TX_HZ, 1500);
@@ -536,6 +537,7 @@ public class MainActivity extends Activity implements Receiver.Listener, TxEngin
             String k = KbSession.get().kind();
             return band() + " " + Bands.kbDialText(k, bandIndex()) + " USB (" + k + ")";
         }
+        if (mode().isJs8()) return band() + " " + js8Dial(bandIndex()) + " USB" + (ghostnet() ? " (GHOSTNET)" : "");
         return band() + " " + Bands.dialText(mode(), bandIndex()) + " USB";
     }
 
@@ -1056,10 +1058,31 @@ public class MainActivity extends Activity implements Receiver.Listener, TxEngin
         else openKb(m);
     }
 
+    static final String KEY_GHOSTNET = "js8Ghostnet";
+
+    /** On a GhostNet frequency (JS8, 80/40/20m with GhostNet picked). */
+    private boolean ghostnet() {
+        return prefs.getBoolean(KEY_GHOSTNET, false) && Bands.ghostnetKhz(bandIndex()) > 0;
+    }
+
+    private double js8Khz(int band) {
+        double g = Bands.ghostnetKhz(band);
+        return prefs.getBoolean(KEY_GHOSTNET, false) && g > 0 ? g : Bands.dialKhz(Mode.JS8, band);
+    }
+
+    private String js8Dial(int band) {
+        return String.format(Locale.US, "%.3f", js8Khz(band) / 1000.0);
+    }
+
+    private void setGhostnet(boolean on) {
+        prefs.edit().putBoolean(KEY_GHOSTNET, on).apply();
+        Js8Session.get().chat.setGroups(on ? java.util.Collections.singleton("@GHOSTNET") : java.util.Collections.emptySet());
+    }
+
     private String modeDial(String m, int band) {
         if (m.equals("FT8")) return Bands.dialText(Mode.FT8, band);
         if (m.equals("FT4")) return Bands.hasFt4(band) ? Bands.dialText(Mode.FT4, band) : "-";
-        if (m.equals("JS8")) return Bands.dialText(Mode.JS8, band);
+        if (m.equals("JS8")) return js8Dial(band);
         return Bands.kbDialText(m, band);
     }
 
@@ -2086,7 +2109,7 @@ public class MainActivity extends Activity implements Receiver.Listener, TxEngin
             go("js8");
         }
         scrollToBottom();
-        showMessage("JS8 " + speedName(js8Speed()) + ": tune the radio to " + Bands.dialText(Mode.JS8, bandIndex()) + " MHz USB", HOT);
+        showMessage("JS8 " + speedName(js8Speed()) + ": tune the radio to " + js8Dial(bandIndex()) + " MHz USB", HOT);
         if (!Receiver.get().isRunning()) startWithPermission();
         else ReceiverService.start(this);
     }
@@ -2125,11 +2148,24 @@ public class MainActivity extends Activity implements Receiver.Listener, TxEngin
 
     private void showJs8BandMenu() {
         List<Choice> ch = new ArrayList<>();
+        boolean gn = ghostnet();
         for (int i = 0; i < Bands.NAMES.length; i++) {
             final String b = Bands.NAMES[i];
-            ch.add(new Choice(pad(b, 6) + Bands.dialText(Mode.JS8, i), null, b.equals(band()), () -> setBand(b)));
+            ch.add(new Choice(pad(b, 10) + Bands.dialText(Mode.JS8, i), null, !gn && b.equals(band()), () -> {
+                setGhostnet(false);
+                setBand(b);
+            }));
         }
-        choiceDialog("BAND", "JS8 dial frequencies in MHz, USB (the ones JS8Call uses).", pad("BAND", 6) + "JS8", ch);
+        for (String gb : Bands.GHOSTNET_BANDS) {
+            final String b = gb;
+            int i = Bands.index(b);
+            ch.add(new Choice(pad("GN " + b, 10) + String.format(Locale.US, "%.3f", Bands.ghostnetKhz(i) / 1000.0), null,
+                    gn && b.equals(band()), () -> {
+                        setGhostnet(true);
+                        setBand(b);
+                    }));
+        }
+        choiceDialog("BAND", "JS8 dial in MHz, USB. GN = GhostNet (S2 Underground's JS8 nets).", pad("BAND", 10) + "DIAL", ch);
     }
 
     private void showJs8SpeedMenu() {
@@ -2167,7 +2203,7 @@ public class MainActivity extends Activity implements Receiver.Listener, TxEngin
         final int speedStart = tabs.length();
         tabs.add(speedName(m) + " ▼", SUB);
         final int speedEnd = tabs.length();
-        String bandTxt = band() + " " + Bands.dialText(Mode.JS8, bandIndex()) + " ▼";
+        String bandTxt = (ghostnet() ? "GN " : "") + band() + " " + js8Dial(bandIndex()) + " ▼";
         tabs.add(spaces(Math.max(1, COLS - 1 - tabs.length() - bandTxt.length())), SEC0).add(bandTxt, STN);
         final int bandStart = COLS - 1 - bandTxt.length();
         tabs.tap = col -> {
@@ -2224,7 +2260,7 @@ public class MainActivity extends Activity implements Receiver.Listener, TxEngin
                     .add(clipping ? " LOUD" : level < 17 ? " QUIET" : level > 97 ? " HOT" : " OK",
                             clipping || level > 97 ? ALERT : level < 17 ? DIM : HOT);
         } else if (!run) {
-            ctl.add("  tune " + Bands.dialText(Mode.JS8, bandIndex()) + " USB", STN);
+            ctl.add("  tune " + js8Dial(bandIndex()) + " USB", STN);
         }
         ctl.tap = col -> toggleReceiver();
         ctl.pressFrom = 1;
@@ -2373,6 +2409,9 @@ public class MainActivity extends Activity implements Receiver.Listener, TxEngin
     private void showJs8More() {
         List<Choice> ch = new ArrayList<>();
         String sel = Js8Session.get().selected;
+        if (ghostnet()) {
+            ch.add(new Choice("Talk to @GHOSTNET", "Typed messages go to the GhostNet group", false, () -> selectJs8("@GHOSTNET")));
+        }
         ch.add(new Choice("@ALLCALL SNR?", "Ask everyone for a signal report", false,
                 () -> sendJs8("@ALLCALL SNR?", "", TxEngine.get().txHz)));
         ch.add(new Choice("Who's hearing me?", "@ALLCALL HEARING? : stations list who they hear", false,
@@ -2425,7 +2464,7 @@ public class MainActivity extends Activity implements Receiver.Listener, TxEngin
             q.rstRcvd = p.length > 1 ? p[1] : "";
             q.startUtc = q.endUtc = Clock.utcNow();
             q.band = band();
-            q.dialKhz = Bands.dialKhz(Mode.JS8, bandIndex());
+            q.dialKhz = js8Khz(bandIndex());
             q.txHz = TxEngine.get().txHz;
             q.myCall = call();
             q.myGrid = grid();
@@ -2495,7 +2534,7 @@ public class MainActivity extends Activity implements Receiver.Listener, TxEngin
         if (lines.isEmpty()) {
             String hint = Receiver.get().isRunning()
                     ? "Listening. JS8 messages show up at the end of each " + Math.round(mode().slotTime) + "-second period, and longer ones grow as more arrives."
-                    : "Tap START to listen. Set the radio to " + Bands.dialText(Mode.JS8, bandIndex()) + " MHz USB.";
+                    : "Tap START to listen. Set the radio to " + js8Dial(bandIndex()) + " MHz USB.";
             for (String w : wrap(hint, COLS - 2)) rows.add(new TermView.Row().add(" " + w, SUB, false).noPress());
         }
         int from = Math.max(0, lines.size() - 120);

@@ -11,6 +11,19 @@ public final class Bands {
 
     private static final double[] JS8 = {1843.5, 3578, 5353, 7078, 10130, 14078, 18104, 21078, 24922, 28078, 50318, 144178};
 
+    /**
+     * GhostNet (S2 Underground's JS8 nets, GhostNet plan v1.5): not the usual JS8 spots.
+     * 80m 3.575, 40m 7.107 (the main net), 20m 14.107 (data bridges). USB dial, kHz.
+     */
+    public static final String[] GHOSTNET_BANDS = {"80m", "40m", "20m"};
+    private static final double[] GHOSTNET_KHZ = {3575, 7107, 14107};
+
+    /** GhostNet dial for this band, or 0 if GhostNet doesn't use it. */
+    public static double ghostnetKhz(int band) {
+        for (int i = 0; i < GHOSTNET_BANDS.length; i++) if (NAMES[band].equals(GHOSTNET_BANDS[i])) return GHOSTNET_KHZ[i];
+        return 0;
+    }
+
     public static int index(String name) {
         for (int i = 0; i < NAMES.length; i++) if (NAMES[i].equals(name)) return i;
         return 9;   // 10m

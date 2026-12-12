@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.1
+- JS8: GhostNet frequencies built in. The JS8 band menu has GN 80m (3.575), GN 40m (7.107) and
+  GN 20m (14.107), the nets in S2 Underground's GhostNet plan, which aren't the usual JS8 spots.
+  On one, @GHOSTNET traffic is highlighted, the top shows GN, and MORE has "Talk to @GHOSTNET".
+- Mode menu: JS8's description fits its column instead of running into the frequency.
+
 ## 1.0.0 (first public release)
 - Everything from the 0.x test builds: FT8, FT4, CW, RTTY and PSK31 receive and transmit, the
   logbook and ADIF export, POTA logging and self-spotting, and off-grid mode.

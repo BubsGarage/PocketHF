@@ -34,6 +34,8 @@ public class Js8MsgTest {
                 {"W9XYZ", "EN52", "K1ABC", "HELLO HOW ARE YOU TODAY", "W9XYZ: K1ABC HELLO HOW ARE YOU TODAY"},
                 {"W9XYZ", "EN52", "", "@ALLCALL HELLO EVERYONE", "W9XYZ: @ALLCALL HELLO EVERYONE"},
                 {"W9XYZ", "EN52", "", "JUST TESTING 123", "W9XYZ: JUST TESTING 123"},
+                {"W9XYZ", "EN52", "@GHOSTNET", "CHECKING IN QRV", "W9XYZ: EN52 @GHOSTNET CHECKING IN QRV"},
+                {"W9XYZ", "EN52", "", "@GHOSTNET SNR?", "W9XYZ: EN52 @GHOSTNET SNR?"},
                 {"W9XYZ", "EN52", "", "K1ABC ACK", "W9XYZ: K1ABC ACK"},
                 {"W9XYZ", "EN52", "", "K1ABC RR 73", "W9XYZ: K1ABC RR 73"},
                 {"W9XYZ", "EN52", "", "K1ABC 73", "W9XYZ: K1ABC 73"},

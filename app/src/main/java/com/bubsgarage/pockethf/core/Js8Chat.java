@@ -89,6 +89,12 @@ public final class Js8Chat {
     private final LinkedHashMap<String, Station> heard = new LinkedHashMap<>();
     private final List<Line> inbox = new ArrayList<>();
     private int totalFrames;
+    private volatile java.util.Set<String> groups = java.util.Collections.emptySet();
+
+    /** Groups we're in (like @GHOSTNET): their traffic is highlighted like ours. */
+    public void setGroups(java.util.Set<String> g) {
+        groups = g;
+    }
 
     public synchronized List<Line> lines() {
         return new ArrayList<>(lines);
@@ -219,7 +225,7 @@ public final class Js8Chat {
                 l.num = p.size() > 3 ? p.get(3) : "";
             }
             if (!from.isEmpty()) l.from = from;
-            l.toMe = same(l.to, mycall);
+            l.toMe = same(l.to, mycall) || groups.contains(l.to.toUpperCase(Locale.US));
             l.group = l.to.startsWith("@");
             l.directedJustSet = true;
         } else if (d.frameType == Js8Message.FRAME_DATA && l.from.isEmpty()) {

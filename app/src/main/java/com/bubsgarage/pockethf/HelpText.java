@@ -294,6 +294,13 @@ final class HelpText {
             "- [ MORE ]: ask everyone for reports, send a stored message (MSG), your messages, speed.",
             "- [ HALT ] stops a message part way. The rest is dropped.",
             "",
+            "# GHOSTNET",
+            "S2 Underground's GhostNet runs JS8 nets away from the usual JS8 spots. In the band menu (tap the band at the top of the JS8 screen) "
+                    + "pick GN 80m (3.575), GN 40m (7.107, the main net) or GN 20m (14.107, data bridges). Tune the radio there.",
+            "- The top of the screen shows GN while you're on one. @GHOSTNET messages are highlighted like messages to you.",
+            "- MORE, Talk to @GHOSTNET sends what you type to the group. Heartbeats already go out below 1000 Hz, as the plan asks.",
+            "- Pick a normal band in the menu to go back to the regular JS8 frequencies.",
+            "",
             "# AUTO",
             "With AUTO on, PocketHF answers like JS8Call does: SNR? gets your report of them, GRID? gets your grid, "
                     + "HEARING? gets the last few calls heard, and a MSG sent to you is saved and ACKed. Groups like @ALLCALL get no automatic answer.",

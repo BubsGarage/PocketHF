@@ -45,6 +45,7 @@ public class Js8ChatTest {
         for (Mode m : new Mode[]{Mode.JS8, Mode.JS8_FAST}) {
             System.out.println(m.label);
             Js8Chat chat = new Js8Chat();
+            chat.setGroups(java.util.Collections.singleton("@GHOSTNET"));
             List<Tx> txs = new ArrayList<>();
             txs.add(new Tx("W9XYZ", "EN52", "", "@HB HEARTBEAT EN52", 700, 0));
             txs.add(new Tx("W9XYZ", "EN52", "", ME + " SNR?", 1200, 1));
@@ -52,6 +53,7 @@ public class Js8ChatTest {
             txs.add(new Tx("VE3ZZZ", "FN03", ME, "HELLO FROM CANADA HOW COPY", 1800, 2));
             txs.add(new Tx("VE3ZZZ", "FN03", "", "CQ CQ CQ FN03", 2300, 0));
             txs.add(new Tx("W9XYZ", "EN52", "", ME + " GRID?", 1200, 12));
+            txs.add(new Tx("N5QQQ", "EM10", "@GHOSTNET", "QRV FOR NET", 900, 12));
             txs.add(new Tx("W9XYZ", "EN52", "", ME + " HEARING?", 1200, 13));
             int last = 0;
             for (Tx t : txs) {
@@ -85,6 +87,9 @@ public class Js8ChatTest {
             Js8Chat.Station w = chat.station("W9XYZ"), v = chat.station("VE3ZZZ");
             check(w != null && w.grid.equals("EN52") && v != null && v.grid.equals("FN03"), "stations and grids heard");
             check(chat.inbox().size() == 1, "MSG in the inbox");
+            Js8Chat.Line gn = null;
+            for (Js8Chat.Line l : chat.lines()) if (l.text().contains("@GHOSTNET QRV FOR NET")) gn = l;
+            check(gn != null && gn.toMe && gn.from.equals("N5QQQ"), "@GHOSTNET traffic highlighted: " + (gn == null ? null : gn.text()));
 
             String[] want = {"W9XYZ SNR ", "W9XYZ ACK", "W9XYZ GRID EN34", "W9XYZ HEARING "};
             String[] cmdNames = {" SNR?", " MSG", " GRID?", " HEARING?"};
