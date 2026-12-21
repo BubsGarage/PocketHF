@@ -4,7 +4,7 @@ HF digital modes on an Android phone, by **Hamer Radio Labs** (Bub's Garage).
 The phone does everything: radio audio goes through a DigiRig to PocketHF, and PocketHF
 decodes it and transmits back. No computer in the chain, and no internet needed.
 
-**Version 1.0.1**: FT8, FT4, JS8, CW, RTTY and PSK31, receive and transmit, with POTA logging. Works off grid.
+**Version 1.1.0**: FT8, FT4, JS8, CW, RTTY and PSK31, receive and transmit, with POTA logging. Works off grid.
 
 ## What it does
 
@@ -14,6 +14,12 @@ decodes it and transmits back. No computer in the chain, and no internet needed.
   like WSJT-X, and shows which step it's at
 - Free text (up to 13 characters), tap-the-waterfall to pick where you transmit
 - Decodes are marked: P = CQ POTA, * = a grid you haven't worked, ✓ = already in your log
+
+**Radio connection**
+- DigiRig or any USB sound card, with DigiRig PTT or the radio's VOX
+- BTech UV-Pro, UV-50Pro, GMRS-Pro, Radioddity GA-5WB and Vero VR-N76 over Bluetooth: audio
+  and keying, no cable, no VOX
+- Other Bluetooth radios (experimental): audio over the Bluetooth headset link, keyed by VOX
 
 **JS8**
 - Weak-signal keyboard chat that works with JS8Call: NORMAL, FAST, TURBO and SLOW speeds
@@ -37,7 +43,7 @@ decodes it and transmits back. No computer in the chain, and no internet needed.
 
 **Off grid**
 - Off-grid mode turns off everything that uses the internet in one switch
-- Clock from GPS (no signal needed), grid square from GPS
+- Clock from GPS (no signal needed) or from WWV / WWVH by radio, grid square from GPS
 - Map of stations heard (built in, no downloads), with distance and bearing
 - The phone buzzes when someone calls you, even with the screen off
 - Log backup to a folder on the phone or an SD card after every contact
@@ -91,6 +97,9 @@ any computer with Java 17:
     java -cp /tmp/hf Js8Test
     java -cp /tmp/hf Js8MsgTest
     java -cp /tmp/hf Js8ChatTest
+    java -cp /tmp/hf BtRateTest
+    java -cp /tmp/hf SbcTest
+    java -cp /tmp/hf WwvTest
 
 - **FtxTest**: message packing, FT8/FT4 encode-decode round trips in noise, tones matching
   ft8_lib, and the 22 real WSJT-X recordings in ft8_lib (PocketHF decodes exactly what
@@ -105,6 +114,11 @@ any computer with Java 17:
   calls, Huffman and dictionary data, MSG checksums), plus JS8Call's desktop behaviour.
 - **Js8ChatTest**: stations sending over several periods through the radio path; messages
   come back whole and commands get JS8Call's answers.
+- **BtRateTest**: FT8 still decodes when the audio arrives at Bluetooth's 16 kHz or 8 kHz.
+- **SbcTest**: the SBC codec matches Google's libsbc test vectors bit for bit, tones survive a
+  round trip, and FT8 decodes after going through SBC at 32 kHz.
+- **WwvTest**: the WWV clock finds a phone clock that's fast or slow (by milliseconds or seconds)
+  from simulated WWV audio with noise, and reports nothing on noise alone.
 
 ## Releases
 
@@ -121,6 +135,12 @@ in-app update finds it.
   by KO6EJV (MIT)
 - JS8: frame format, code tables and protocol from [JS8Call](https://js8call.com) by Jordan Sherer
   KN4CRD, via [JS8Call-improved](https://github.com/JS8Call-improved/JS8Call-improved) (GPL-3.0)
+- JS8 deeper decoding (soft likelihoods, ordered statistics decoding): from
+  [js8core](https://github.com/JS8Call-improved/JS8Core) by Kelly-Shane Fuller (MIT)
+- WWV clock: a Java port of the WWV decoder in [GPS UTC Clock](https://github.com/doodlecomms/gps_utc_clock)
+  by Robert Russo, Doodle comms (MIT)
+- Bluetooth radio audio and SBC codec: from [HTCommander](https://github.com/Ylianst/HTCommander) by
+  Ylian Saint-Hilaire and [benlink](https://github.com/khusmann/benlink) by Kyle Husmann (Apache-2.0)
 - Map outlines: [world.geo.json](https://github.com/johan/world.geo.json) (public domain, from Natural Earth)
 - Font: DejaVu Sans Mono
 

@@ -145,6 +145,63 @@ public final class Js8 {
         }
     }
 
+    /** The deeper passes below (on in the app; tests switch them off to compare). */
+    public static boolean DEEP = true;
+    /** Most ordered-statistics searches per slot (each is a few milliseconds). */
+    static final int OSD_PER_SLOT = 40;
+
+    /**
+     * Passes after plain belief propagation fails, after js8core (Kelly-Shane Fuller, MIT):
+     * more iterations, erasing either end, soft likelihoods, and last, ordered statistics
+     * decoding with js8core's acceptance limits. Every answer must still pass the CRC.
+     */
+    static String[] deeper(Waterfall wf, FtxDecoder.Candidate c, float[] llr, byte[] cw, int[] osdBudget) {
+        float[] work = new float[N];
+        System.arraycopy(llr, 0, work, 0, N);
+        if (bpDecode(work, 60, cw) == 0) {
+            String[] r = extract(cw);
+            if (r != null) return r;
+        }
+        for (int pass = 0; pass < 2; pass++) {
+            System.arraycopy(llr, 0, work, 0, N);
+            java.util.Arrays.fill(work, pass * 24, pass * 24 + 24, 0f);
+            if (bpDecode(work, 60, cw) == 0) {
+                String[] r = extract(cw);
+                if (r != null) return r;
+            }
+        }
+        if (softLikelihood(wf, c, work) && bpDecode(work, 60, cw) == 0) {
+            String[] r = extract(cw);
+            if (r != null) return r;
+        }
+        if (osdBudget[0] <= 0 || costasMatches(wf, c) < 9) return null;
+        osdBudget[0]--;
+        float evidence = 0;
+        for (float v : llr) evidence += Math.abs(v);
+        if (evidence <= 0) return null;
+        Osd.Result o = Osd.decode(llr, Osd.refine(llr, 3, 0.6f));
+        if (o == null || o.discrepancy > 0.065f * evidence || o.runnerUp - o.discrepancy < 0.0025f * evidence) return null;
+        boolean zero = true;
+        for (byte b : o.codeword) if (b != 0) zero = false;
+        if (zero || syndrome(o.codeword) != 0) return null;
+        System.arraycopy(o.codeword, 0, cw, 0, N);
+        return extract(cw);
+    }
+
+    /** How many of the 21 Costas symbols have their strongest bin on the right tone. */
+    static int costasMatches(Waterfall wf, FtxDecoder.Candidate c) {
+        int[][] cs = costas(wf.mode);
+        int base = FtxDecoder.candBase(wf, c), n = 0;
+        for (int m = 0; m < 3; ++m) for (int k = 0; k < 7; ++k) {
+            int sym = 36 * m + k, block = c.timeOffset + sym;
+            if (block < 0 || block >= wf.numBlocks) continue;
+            int p = base + sym * wf.blockStride, bestJ = 0;
+            for (int j = 1; j < 8; ++j) if (wf.magInt(p + j) > wf.magInt(p + bestJ)) bestJ = j;
+            if (bestJ == cs[m][k]) n++;
+        }
+        return n;
+    }
+
     static int syncScore(Waterfall wf, FtxDecoder.Candidate c) {
         int[][] cs = costas(wf.mode);
         int score = 0, numAverage = 0;
@@ -188,11 +245,13 @@ public final class Js8 {
         float[] llr = new float[N];
         byte[] cw = new byte[N];
         double[] baseline = null;
+        int[] osdBudget = {OSD_PER_SLOT};
         for (FtxDecoder.Candidate c : cands) {
             likelihood(wf, c, llr);
             FtxDecoder.normalize(llr);
-            if (bpDecode(llr, FtxDecoder.LDPC_ITERATIONS, cw) != 0) continue;
-            String[] res = extract(cw);
+            String[] res = null;
+            if (bpDecode(llr, FtxDecoder.LDPC_ITERATIONS, cw) == 0) res = extract(cw);
+            if (res == null && DEEP) res = deeper(wf, c, llr, cw, osdBudget);
             if (res == null) continue;
             String key = res[0] + "/" + res[1];
             if (!seen.add(key)) continue;
@@ -209,6 +268,10 @@ public final class Js8 {
     }
 
     /** Soft bits for the 58 data symbols; tone value = 3 bits MSB first (no Gray code in JS8). */
+    static void likelihoodForTest(Waterfall wf, FtxDecoder.Candidate c, float[] llr) {
+        likelihood(wf, c, llr);
+    }
+
     private static void likelihood(Waterfall wf, FtxDecoder.Candidate c, float[] llr) {
         int base = FtxDecoder.candBase(wf, c);
         float[] s = new float[8];
@@ -226,6 +289,72 @@ public final class Js8 {
             llr[bitIdx + 1] = max4(s[2], s[3], s[6], s[7]) - max4(s[0], s[1], s[4], s[5]);
             llr[bitIdx + 2] = max4(s[1], s[3], s[5], s[7]) - max4(s[0], s[2], s[4], s[6]);
         }
+    }
+
+    /**
+     * Noncoherent soft demapper, after js8core's soft_likelihoods (Kelly-Shane Fuller, MIT).
+     * Bin energies are scored against noise and signal-plus-noise levels estimated from the
+     * Costas symbols, and each bit is log-sum-exp over all four tones on each side instead of the
+     * strongest one. Returns false when the levels can't be estimated (then use the plain metric).
+     */
+    static boolean softLikelihood(Waterfall wf, FtxDecoder.Candidate c, float[] llr) {
+        int[][] cs = costas(wf.mode);
+        int base = FtxDecoder.candBase(wf, c);
+        double[] act = new double[21], inact = new double[21 * 7];
+        int na = 0, ni = 0;
+        for (int m = 0; m < 3; ++m) {
+            for (int k = 0; k < 7; ++k) {
+                int sym = 36 * m + k, block = c.timeOffset + sym;
+                if (block < 0 || block >= wf.numBlocks) continue;
+                int p = base + sym * wf.blockStride;
+                for (int j = 0; j < 8; ++j) {
+                    double e = energy(wf, p + j);
+                    if (j == cs[m][k]) act[na++] = e;
+                    else if (j < 8) inact[ni++] = e;
+                }
+            }
+        }
+        if (na < 14) return false;
+        double ln2 = Math.log(2);
+        double n0 = median(inact, ni) / ln2, ns = median(act, na) / ln2;
+        if (!(n0 > 0) || !(ns > n0)) return false;
+        double sig = ns - n0, scale = sig / (n0 + sig) / n0;
+        double[] sc = new double[8];
+        for (int k = 0; k < 58; ++k) {
+            int symIdx = k + (k < 29 ? 7 : 14);
+            int bitIdx = 3 * k;
+            int block = c.timeOffset + symIdx;
+            if (block < 0 || block >= wf.numBlocks) {
+                llr[bitIdx] = llr[bitIdx + 1] = llr[bitIdx + 2] = 0;
+                continue;
+            }
+            int p = base + symIdx * wf.blockStride;
+            for (int j = 0; j < 8; ++j) sc[j] = energy(wf, p + j) * scale;
+            for (int b = 0; b < 3; ++b) {
+                int mask = 4 >> b;
+                double v = logSum(sc, mask, true) - logSum(sc, mask, false);
+                llr[bitIdx + b] = (float) Math.max(-12, Math.min(12, v));
+            }
+        }
+        return true;
+    }
+
+    private static double energy(Waterfall wf, int i) {
+        return Math.pow(10, wf.magDb(i) / 10.0);
+    }
+
+    private static double logSum(double[] sc, int mask, boolean set) {
+        double mx = Double.NEGATIVE_INFINITY;
+        for (int j = 0; j < 8; ++j) if (((j & mask) != 0) == set) mx = Math.max(mx, sc[j]);
+        double sum = 0;
+        for (int j = 0; j < 8; ++j) if (((j & mask) != 0) == set) sum += Math.exp(sc[j] - mx);
+        return mx + Math.log(sum);
+    }
+
+    private static double median(double[] v, int n) {
+        double[] c = java.util.Arrays.copyOf(v, n);
+        java.util.Arrays.sort(c);
+        return n % 2 == 1 ? c[n / 2] : 0.5 * (c[n / 2 - 1] + c[n / 2]);
     }
 
     private static float max4(float a, float b, float c, float d) {

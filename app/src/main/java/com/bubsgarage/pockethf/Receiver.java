@@ -29,6 +29,7 @@ import java.util.List;
 final class Receiver implements SlotEngine.Listener, Spectrum.Sink {
     private static final String TAG = "PocketHF";
     private static final int[] RATES = {48000, 44100, 22050, 16000};
+    private static final int[] BT_RATES = {16000, 8000};   // Bluetooth headset audio
     static final int MAX_HISTORY = 400;
 
     interface Listener {
@@ -109,6 +110,22 @@ final class Receiver implements SlotEngine.Listener, Spectrum.Sink {
     }
 
     private volatile com.bubsgarage.pockethf.core.Modem modem;
+    /** A WWV clock listen in progress, fed alongside the normal decoding (null when none). */
+    private volatile WwvSync wwv;
+
+    void startWwv(WwvSync s) {
+        wwv = s;
+    }
+
+    private void feedWwv(float[] out, int w, double utc) {
+        WwvSync s = wwv;
+        if (s == null) return;
+        if (s.done()) {
+            wwv = null;
+            return;
+        }
+        s.feed(out, w, utc - Clock.offsetMs());
+    }
     private float[] avgDb;
 
     /** Keyboard mode (CW, RTTY, PSK31) to feed instead of the FT8/FT4 engine; null for FT8/FT4. */
@@ -235,8 +252,84 @@ final class Receiver implements SlotEngine.Listener, Spectrum.Sink {
         thread = null;
     }
 
+    /**
+     * BTech / Radioddity / Vero radios over Bluetooth: SBC audio on the radio's own channel,
+     * 32 kHz, paced by the wall clock (silence while the squelch is closed).
+     */
+    private void runBtRadio(Context ctx) {
+        BtRadio radio = BtRadio.get();
+        String err = radio.acquire(ctx);
+        if (err != null) {
+            running = false;
+            postStatus(err, false);
+            return;
+        }
+        int rate = com.bubsgarage.pockethf.core.Sbc.RATE;
+        input = "Bluetooth radio (" + radio.name() + ")";
+        postStatus("Listening: " + radio.name() + " over Bluetooth. Open the radio's squelch (0) so audio flows.", true);
+        Resampler rs = new Resampler(rate);
+        Spectrum spec = new Spectrum(this);
+        short[] buf = new short[rate / 20];          // 50 ms
+        float[] out = new float[(int) ((long) buf.length * Resampler.OUT_RATE / rate) + 8];
+        int levelTick = 0, peak = 0, clipped = 0;
+        boolean warned = false;
+        long startedAt = SystemClock.elapsedRealtime();
+        silent = false;
+        radio.resetPacing();
+        while (running) {
+            int n = radio.read(buf, buf.length);
+            if (n < 0) {
+                postStatus("Lost the Bluetooth link to " + radio.name(), false);
+                break;
+            }
+            double firstMs = radio.firstMsOfLast(n);
+            for (int i = 0; i < n; i++) {
+                int v = Math.abs(buf[i]);
+                if (v > peak) peak = v;
+                if (v >= 32000) clipped++;
+            }
+            boolean quiet = !radio.hearing();
+            if (quiet && !warned && SystemClock.elapsedRealtime() - startedAt > 8000) {
+                warned = true;
+                silent = true;
+                postStatus("Connected, but the radio isn't sending audio. Set its squelch to 0 (open).", true);
+            } else if (!quiet && silent) {
+                silent = false;
+                warned = false;
+            }
+            int w = rs.process(buf, n, out);
+            double utc = firstMs - rs.delay() * 1000.0 / rate + Clock.offsetMs();
+            feedWwv(out, w, utc);
+            com.bubsgarage.pockethf.core.Modem md = modem;
+            if (md != null) {
+                if (!TxEngine.get().rxMuted()) md.process(out, w);
+            } else engine.feed(out, w, utc);
+            spec.feed(out, w);
+            if (++levelTick >= 4) {
+                double dbfs = peak <= 0 ? -99 : 20 * Math.log10(peak / 32767.0);
+                final int pct = (int) Math.max(0, Math.min(100, Math.round((dbfs + 60) * 100 / 60)));
+                final boolean clip = clipped > (buf.length * 4) / 200;
+                main.post(() -> {
+                    Listener l = listener;
+                    if (l != null) l.onLevel(pct, clip);
+                });
+                levelTick = 0;
+                peak = 0;
+                clipped = 0;
+            }
+        }
+        radio.release();
+        running = false;
+        input = "";
+        postStatus("Stopped", false);
+    }
+
     private void runCapture(Context ctx) {
         AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
+        if (BtRadio.selected(ctx)) {
+            runBtRadio(ctx);
+            return;
+        }
         int source;
         switch (rxSource) {
             case "mic": source = MediaRecorder.AudioSource.MIC; break;
@@ -246,10 +339,23 @@ final class Receiver implements SlotEngine.Listener, Spectrum.Sink {
                         ? MediaRecorder.AudioSource.UNPROCESSED : MediaRecorder.AudioSource.VOICE_RECOGNITION;
                 break;
         }
-        AudioDeviceInfo usb = findUsbInput(ctx);
+        boolean bt = BtAudio.selected(ctx);
+        AudioDeviceInfo usb = bt ? null : findUsbInput(ctx);
+        AudioDeviceInfo sco = null;
+        if (bt) {
+            String err = BtAudio.acquire(ctx);
+            if (err != null) {
+                running = false;
+                postStatus(err, false);
+                return;
+            }
+            sco = BtAudio.find(am, AudioManager.GET_DEVICES_INPUTS);
+            // VOICE_RECOGNITION gets the least call processing; the link still routes to it
+            source = MediaRecorder.AudioSource.VOICE_RECOGNITION;
+        }
         AudioRecord rec = null;
         int rate = 0;
-        for (int r : RATES) {
+        for (int r : bt ? BT_RATES : RATES) {
             int min = AudioRecord.getMinBufferSize(r, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
             if (min <= 0) continue;
             try {
@@ -267,20 +373,30 @@ final class Receiver implements SlotEngine.Listener, Spectrum.Sink {
         }
         if (rec == null) {
             running = false;
+            if (bt) BtAudio.release(ctx);
             postStatus("Could not open the audio input. Is the audio permission allowed?", false);
             return;
         }
         if (usb != null) rec.setPreferredDevice(usb);
+        if (sco != null) rec.setPreferredDevice(sco);
+        String stuck = bt ? BtAudio.disableCallProcessing(rec.getAudioSessionId()) : "";
         try {
             rec.startRecording();
         } catch (Exception e) {
             running = false;
             rec.release();
+            if (bt) {
+                BtAudio.releaseEffects();
+                BtAudio.release(ctx);
+            }
             postStatus("Audio start failed: " + e.getMessage(), false);
             return;
         }
         AudioDeviceInfo routed = rec.getRoutedDevice();
-        if (routed != null && (routed.getType() == AudioDeviceInfo.TYPE_USB_DEVICE
+        if (bt) {
+            boolean onSco = routed != null && routed.getType() == AudioDeviceInfo.TYPE_BLUETOOTH_SCO;
+            input = onSco ? "Bluetooth (" + routed.getProductName() + ")" : "Bluetooth asked, got " + (routed == null ? "?" : routed.getProductName());
+        } else if (routed != null && (routed.getType() == AudioDeviceInfo.TYPE_USB_DEVICE
                 || routed.getType() == AudioDeviceInfo.TYPE_USB_HEADSET)) {
             input = "DigiRig (" + routed.getProductName() + ")";
         } else if (usb != null) {
@@ -289,7 +405,8 @@ final class Receiver implements SlotEngine.Listener, Spectrum.Sink {
             input = "Phone mic (no DigiRig)";
         }
         sampleRate = rate;
-        postStatus("Listening: " + input + ", " + rate + " Hz", true);
+        postStatus("Listening: " + input + ", " + rate + " Hz"
+                + (stuck.isEmpty() ? "" : ". This phone keeps " + stuck + " on: weak signals may suffer"), true);
 
         Resampler rs = new Resampler(rate);
         Spectrum spec = new Spectrum(this);
@@ -349,6 +466,7 @@ final class Receiver implements SlotEngine.Listener, Spectrum.Sink {
 
             int w = rs.process(buf, n, out);
             double utc = firstMs - rs.delay() * 1000.0 / rate + Clock.offsetMs();
+            feedWwv(out, w, utc);
             com.bubsgarage.pockethf.core.Modem md = modem;
             if (md != null) {
                 if (!TxEngine.get().rxMuted()) md.process(out, w);   // don't print our own signal
@@ -375,6 +493,10 @@ final class Receiver implements SlotEngine.Listener, Spectrum.Sink {
         } catch (Exception ignored) {
         }
         rec.release();
+        if (bt) {
+            BtAudio.releaseEffects();
+            BtAudio.release(ctx);
+        }
         running = false;
         input = "";
         postStatus("Stopped", false);

@@ -224,7 +224,7 @@ final class TxEngine implements Sequencer.Listener {
 
     /** Opens the DigiRig's serial chip for PTT. Returns an error message or null. */
     String preparePtt() {
-        if (!useRts) return null;
+        if (!rts()) return null;
         return ptt.open(ctx);
     }
 
@@ -379,8 +379,20 @@ final class TxEngine implements Sequencer.Listener {
 
     /** Like play() but streams the audio, for keyboard-mode messages that can run for minutes. */
     private void playStream(short[] pcm, String text) throws InterruptedException {
-        if (useRts) {
+        if (btRadio()) {
+            playRadio(pcm, text, null, -1);
+            return;
+        }
+        final boolean rts = rts(), bt = bluetooth();
+        if (rts) {
             String err = ptt.open(ctx);
+            if (err != null) {
+                note(err, true);
+                return;
+            }
+        }
+        if (bt) {
+            String err = BtAudio.acquire(ctx);
             if (err != null) {
                 note(err, true);
                 return;
@@ -388,10 +400,7 @@ final class TxEngine implements Sequencer.Listener {
         }
         int minBuf = AudioTrack.getMinBufferSize(RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT);
         AudioTrack t = new AudioTrack.Builder()
-                .setAudioAttributes(new AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                        .build())
+                .setAudioAttributes(attributes())
                 .setAudioFormat(new AudioFormat.Builder()
                         .setSampleRate(RATE)
                         .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
@@ -400,8 +409,7 @@ final class TxEngine implements Sequencer.Listener {
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .setBufferSizeInBytes(Math.max(minBuf, RATE / 5 * 2))
                 .build();
-        AudioDeviceInfo usb = findUsbOutput();
-        if (usb != null) t.setPreferredDevice(usb);
+        route(t, bt);
         abort = false;
         track = t;
         keyed = true;
@@ -411,8 +419,8 @@ final class TxEngine implements Sequencer.Listener {
             if (l != null) l.onTxState(true, text);
         });
         try {
-            if (useRts) ptt.set(true);
-            Thread.sleep(30);
+            if (rts) ptt.set(true);
+            Thread.sleep(bt ? 150 : 30);   // Bluetooth: give VOX and the link a moment
             t.play();
             int pos = 0, chunk = RATE / 20;
             long lastPost = 0;
@@ -439,7 +447,8 @@ final class TxEngine implements Sequencer.Listener {
             }
             Thread.sleep(OUTPUT_LATENCY_MS);
         } finally {
-            if (useRts) ptt.set(false);
+            if (rts) ptt.set(false);
+            if (bt) BtAudio.release(ctx);
             try {
                 t.pause();
                 t.flush();
@@ -475,7 +484,9 @@ final class TxEngine implements Sequencer.Listener {
 
     /** Keys up, plays, unkeys. Returns true if it played to the end. */
     private boolean play(short[] pcm, String text, Mode mode, long slot) throws InterruptedException {
-        if (useRts) {
+        if (btRadio()) return playRadio(pcm, text, mode, slot);
+        final boolean rts = rts(), bt = bluetooth();
+        if (rts) {
             String err = ptt.open(ctx);
             if (err != null) {
                 note(err, true);
@@ -483,11 +494,16 @@ final class TxEngine implements Sequencer.Listener {
                 return false;
             }
         }
+        if (bt) {
+            String err = BtAudio.acquire(ctx);
+            if (err != null) {
+                note(err, true);
+                seq.halt();
+                return false;
+            }
+        }
         AudioTrack t = new AudioTrack.Builder()
-                .setAudioAttributes(new AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                        .build())
+                .setAudioAttributes(attributes())
                 .setAudioFormat(new AudioFormat.Builder()
                         .setSampleRate(RATE)
                         .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
@@ -496,8 +512,7 @@ final class TxEngine implements Sequencer.Listener {
                 .setTransferMode(AudioTrack.MODE_STATIC)
                 .setBufferSizeInBytes(pcm.length * 2)
                 .build();
-        AudioDeviceInfo usb = findUsbOutput();
-        if (usb != null) t.setPreferredDevice(usb);
+        route(t, bt);
         t.write(pcm, 0, pcm.length);
         long durMs = pcm.length * 1000L / RATE;
         abort = false;
@@ -511,12 +526,16 @@ final class TxEngine implements Sequencer.Listener {
         if (mode != null) Receiver.get().addTx(mode, slot * mode.slotMillis(), text, txHz, curTag);
         boolean complete = false;
         try {
-            if (useRts) ptt.set(true);
+            if (rts) ptt.set(true);
             Thread.sleep(20);
             t.play();
             long start = SystemClock.elapsedRealtime();
             AudioDeviceInfo out = t.getRoutedDevice();
-            if (out == null || (out.getType() != AudioDeviceInfo.TYPE_USB_DEVICE && out.getType() != AudioDeviceInfo.TYPE_USB_HEADSET)) {
+            if (bt) {
+                if (out == null || out.getType() != AudioDeviceInfo.TYPE_BLUETOOTH_SCO) {
+                    note("Transmit audio is going to the phone, not the Bluetooth radio", true);
+                }
+            } else if (out == null || (out.getType() != AudioDeviceInfo.TYPE_USB_DEVICE && out.getType() != AudioDeviceInfo.TYPE_USB_HEADSET)) {
                 note("Transmit audio is going to the phone, not the DigiRig", true);
             }
             long end = start + durMs + OUTPUT_LATENCY_MS;
@@ -526,7 +545,8 @@ final class TxEngine implements Sequencer.Listener {
             }
             complete = !abort;
         } finally {
-            if (useRts) ptt.set(false);
+            if (rts) ptt.set(false);
+            if (bt) BtAudio.release(ctx);
             try {
                 t.stop();
             } catch (Exception ignored) {
@@ -542,6 +562,89 @@ final class TxEngine implements Sequencer.Listener {
             });
         }
         return complete;
+    }
+
+    /** Radio audio over Bluetooth (CONFIG: Radio link). PTT is then the radio's VOX. */
+    boolean bluetooth() {
+        return ctx != null && BtAudio.selected(ctx);
+    }
+
+    /** Key the radio with the DigiRig's RTS line? Never over Bluetooth. */
+    private boolean rts() {
+        return useRts && !bluetooth() && !btRadio();
+    }
+
+    /** BTech / Radioddity / Vero radio over its own Bluetooth audio channel: sending audio keys it. */
+    boolean btRadio() {
+        return ctx != null && BtRadio.selected(ctx);
+    }
+
+    /** 48 kHz -> 32 kHz for the radio (2 out for every 3 in; the audio is all below 3 kHz). */
+    static short[] to32k(short[] p) {
+        int n = (int) ((long) p.length * 2 / 3);
+        short[] out = new short[n];
+        for (int i = 0; i < n; i++) {
+            double x = i * 1.5;
+            int k = (int) x;
+            double f = x - k;
+            int a = p[Math.min(k, p.length - 1)], b = p[Math.min(k + 1, p.length - 1)];
+            out[i] = (short) Math.round(a + (b - a) * f);
+        }
+        return out;
+    }
+
+    private boolean playRadio(short[] pcm, String text, Mode mode, long slot) {
+        BtRadio radio = BtRadio.get();
+        String err = radio.acquire(ctx);
+        if (err != null) {
+            note(err, true);
+            seq.halt();
+            return false;
+        }
+        short[] p32 = to32k(pcm);
+        abort = false;
+        keyed = true;
+        keyedText = text;
+        post(() -> {
+            Listener l = listener;
+            if (l != null) l.onTxState(true, text);
+        });
+        if (mode != null) Receiver.get().addTx(mode, slot * mode.slotMillis(), text, txHz, curTag);
+        boolean ok;
+        try {
+            ok = radio.transmit(p32, 1000, () -> abort);
+            if (!ok) note("Bluetooth link to the radio dropped while sending", true);
+        } finally {
+            radio.release();
+            keyed = false;
+            unkeyedAt = SystemClock.elapsedRealtime();
+            keyedText = "";
+            post(() -> {
+                Listener l = listener;
+                if (l != null) l.onTxState(false, "");
+            });
+        }
+        return ok && !abort;
+    }
+
+    private AudioAttributes attributes() {
+        if (bluetooth()) {
+            return new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build();
+        }
+        return new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                .build();
+    }
+
+    private void route(AudioTrack t, boolean bt) {
+        AudioDeviceInfo d;
+        if (bt) d = BtAudio.find((AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE), AudioManager.GET_DEVICES_OUTPUTS);
+        else d = findUsbOutput();
+        if (d != null) t.setPreferredDevice(d);
     }
 
     private AudioDeviceInfo findUsbOutput() {

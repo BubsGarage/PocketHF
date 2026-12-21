@@ -36,7 +36,7 @@ public class Js8Test {
 
     /**
      * Levels every station must decode at, about 2-3 dB above where this decoder starts missing
-     * (measured: Normal ~-19, Fast ~-17, Turbo ~-13, Slow ~-22). JS8Call's own decoder goes deeper.
+     * (measured with the deeper passes from 1.2.0: Normal ~-20, Fast ~-18, Turbo ~-15, Slow ~-23).
      */
     static int target(Mode m) {
         switch (m) {

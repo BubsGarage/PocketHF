@@ -608,8 +608,16 @@ public class MainActivity extends Activity implements Receiver.Listener, TxEngin
                 .add(run ? "  " + rx.label() : "", SEC0, false));
         if (run) {
             String in = rx.input();
-            boolean good = in.startsWith("DigiRig");
+            boolean good = in.startsWith("DigiRig") || in.startsWith("Bluetooth (") || in.startsWith("Bluetooth radio");
             st.add(label("INPUT").add(fit(in, W - 10), good ? SEC0 : ALERT, !good));
+        } else if (link().equals("btech")) {
+            String addr = prefs.getString(BtRadio.KEY_ADDR, "");
+            String bn = null;
+            for (BtRadio.Found f : BtRadio.paired(this)) if (f.address.equals(addr) || bn == null) bn = f.name;
+            st.add(label("INPUT").add(bn != null ? fit("BT radio: " + bn, W - 10) : "no Bluetooth radio paired", bn != null ? SEC0 : DIM, bn == null));
+        } else if (BtAudio.selected(this)) {
+            String bn = BtAudio.deviceName(this);
+            st.add(label("INPUT").add(bn != null ? fit("BT: " + bn, W - 10) : "no Bluetooth radio", bn != null ? SEC0 : DIM, bn == null));
         } else {
             boolean found = Receiver.findUsbInput(this) != null;
             st.add(label("INPUT").add(found ? "DigiRig plugged in" : "no DigiRig", found ? SEC0 : DIM, !found));
@@ -657,7 +665,9 @@ public class MainActivity extends Activity implements Receiver.Listener, TxEngin
         rd.add(item(sR, 1, "Radio control", SEC0, "manual (no CAT)", SUB,
                 c -> showMessage("CAT control comes later. For now, tune the radio by hand.", DIM)));
         rd.add(item(sR, 2, "RX audio source", SEC0, rxSource(), SUB, c -> cycleRxSource()));
-        rd.add(item(sR, 3, "Clear decodes", SEC0, null, HOT, c -> {
+        boolean btLink = !link().equals("usb");
+        rd.add(item(sR, 3, "Radio link", SEC0, linkLabel(), btLink ? STN : SUB, c -> showLinkMenu()));
+        rd.add(item(sR, 4, "Clear decodes", SEC0, null, HOT, c -> {
             Receiver.get().clearHistory();
             Js8Session.get().chat.clear();
             showMessage("Decodes cleared", HOT);
@@ -680,8 +690,9 @@ public class MainActivity extends Activity implements Receiver.Listener, TxEngin
                 if (activeMode().equals("FT8") || activeMode().equals("FT4")) showMessage("Tap CQ, or tap a station's message to answer it", HOT);
             }
         }));
-        boolean rts = tx.useRts;
-        tl.add(item(sT, 2, "PTT", SEC0, rts ? "DigiRig RTS" : "radio VOX", SUB, c -> togglePtt()));
+        boolean rts = tx.useRts && !BtAudio.selected(this);
+        tl.add(item(sT, 2, "PTT", SEC0, link().equals("btech") ? "over Bluetooth" : BtAudio.selected(this) ? "radio VOX (BT)"
+                : rts ? "DigiRig RTS" : "radio VOX", SUB, c -> togglePtt()));
         tl.add(item(sT, 3, "TX audio level", SEC0, tx.levelPercent + "%", SUB, c -> showLevelMenu()));
         tl.add(item(sT, 4, "TX audio freq", SEC0, tx.txHz + " Hz", SUB, c -> showTxHzMenu()));
         tl.add(item(sT, 5, "Tune (test tone)", SEC0, "[" + TxEngine.TUNE_SECONDS + "s]", HOT, c -> startTune()));
@@ -1595,8 +1606,83 @@ public class MainActivity extends Activity implements Receiver.Listener, TxEngin
         else requestPermissions(need.toArray(new String[0]), REQ_START);
     }
 
+    /** The radio link: "usb" (DigiRig / USB audio), "btech" (UV-Pro family over Bluetooth) or "bt" (Bluetooth headset audio). */
+    private String link() {
+        return prefs.getString(BtAudio.KEY_LINK, "usb");
+    }
+
+    private String linkLabel() {
+        switch (link()) {
+            case "btech": return "BT radio";
+            case "bt": return "BT headset (test)";
+            default: return "DigiRig / USB";
+        }
+    }
+
+    /** RADIO 3: how the phone gets the radio's audio. */
+    private void showLinkMenu() {
+        if (Build.VERSION.SDK_INT >= 31
+                && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+            pendingBt = true;
+            requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT}, REQ_BT);
+            return;
+        }
+        String cur = link(), curAddr = prefs.getString(BtRadio.KEY_ADDR, "");
+        List<Choice> ch = new ArrayList<>();
+        ch.add(new Choice("DigiRig / USB audio", "USB sound card; DigiRig PTT or the radio's VOX", cur.equals("usb"), () -> setLink("usb", null)));
+        for (BtRadio.Found f : BtRadio.paired(this)) {
+            final BtRadio.Found r = f;
+            ch.add(new Choice("Bluetooth: " + f.name, "BTech UV-Pro family: audio and keying over Bluetooth, no cable",
+                    cur.equals("btech") && r.address.equals(curAddr), () -> setLink("btech", r.address)));
+        }
+        ch.add(new Choice("Bluetooth headset audio (test)", "Other radios that act as a Bluetooth headset; VOX keys them",
+                cur.equals("bt"), () -> setLink("bt", null)));
+        choiceDialog("RADIO LINK", "BTech UV-Pro, UV-50Pro, GMRS-Pro, Radioddity GA-5WB and Vero VR-N76 show up here once "
+                + "paired in Android's Bluetooth settings.", null, ch);
+    }
+
+    private void setLink(String link, String addr) {
+        String was = link();
+        SharedPreferences.Editor e = prefs.edit().putString(BtAudio.KEY_LINK, link);
+        if (addr != null) e.putString(BtRadio.KEY_ADDR, addr);
+        e.apply();
+        if ((!was.equals(link) || addr != null) && Receiver.get().isRunning()) {    // reopen audio on the new link
+            Receiver.get().stop();
+            handler.postDelayed(this::startWithPermission, 800);
+        }
+        switch (link) {
+            case "btech":
+                showMessage("Bluetooth radio picked. Set its squelch to 0 so FT8 audio flows. Sending keys it, no VOX needed.", HOT);
+                break;
+            case "bt": {
+                String bn = BtAudio.deviceName(this);
+                showMessage(bn == null ? "Pair the radio in Android's Bluetooth settings (as audio), then START."
+                        : "Bluetooth headset: " + bn + ". Turn the radio's VOX on: it keys on PocketHF's audio.", bn == null ? ALERT : HOT);
+                break;
+            }
+            default:
+                showMessage("Radio link: DigiRig / USB audio", HOT);
+        }
+        render(false);
+    }
+
+    private boolean pendingBt;
+    private static final int REQ_BT = 47;
+
     private void beginReceiver() {
         ReceiverService.start(this);
+        if (link().equals("btech")) {
+            showMessage("Connecting to the radio over Bluetooth... Radio: " + dialLine(), HOT);
+            handler.postDelayed(() -> render(false), 1500);
+            return;
+        }
+        if (BtAudio.selected(this)) {
+            String bn = BtAudio.deviceName(this);
+            showMessage(bn != null ? "Listening over Bluetooth (" + bn + "). Radio: " + dialLine()
+                    : "No Bluetooth radio connected. Pair it in Android's Bluetooth settings.", bn != null ? HOT : ALERT);
+            handler.postDelayed(() -> render(false), 400);
+            return;
+        }
         boolean usb = Receiver.findUsbInput(this) != null;
         showMessage(usb ? "Listening. Radio: " + dialLine() : "No DigiRig found: listening on the phone mic", usb ? HOT : ALERT);
         handler.postDelayed(() -> render(false), 400);
@@ -1608,6 +1694,14 @@ public class MainActivity extends Activity implements Receiver.Listener, TxEngin
         if (requestCode == REQ_START) {
             if (mic) beginReceiver();
             else showMessage("PocketHF needs audio permission to hear the radio through the DigiRig", ALERT);
+        }
+        if (requestCode == REQ_BT && pendingBt) {
+            pendingBt = false;
+            if (Build.VERSION.SDK_INT < 31 || checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED) {
+                showLinkMenu();
+            } else {
+                showMessage("PocketHF needs Nearby devices (Bluetooth) permission to use a Bluetooth radio", ALERT);
+            }
         }
         if (requestCode == REQ_LOC) {
             if (Clock.locationPermitted(this)) {
@@ -1626,18 +1720,33 @@ public class MainActivity extends Activity implements Receiver.Listener, TxEngin
                 Manifest.permission.ACCESS_COARSE_LOCATION}, REQ_LOC);
     }
 
+    /** CONFIG 3: where PocketHF gets UTC from. Picking WWV again listens again. */
     private void cycleClock() {
         String cur = Clock.source();
-        String next = cur.equals(Clock.PHONE) ? Clock.GPS : cur.equals(Clock.GPS) ? Clock.NTP : Clock.PHONE;
-        if (next.equals(Clock.NTP) && offGrid()) next = Clock.PHONE;   // internet time is off in off-grid mode
+        List<Choice> ch = new ArrayList<>();
+        ch.add(new Choice("Phone clock", "as it is", cur.equals(Clock.PHONE), () -> setClock(Clock.PHONE)));
+        ch.add(new Choice("GPS time", "needs a view of the sky", cur.equals(Clock.GPS), () -> setClock(Clock.GPS)));
+        ch.add(new Choice("WWV / WWVH by radio", "tune 2.5-20 MHz WWV, about 2 minutes", cur.equals(Clock.WWV), () -> setClock(Clock.WWV)));
+        if (!offGrid()) ch.add(new Choice("Internet time", "needs Wi-Fi or data", cur.equals(Clock.NTP), () -> setClock(Clock.NTP)));
+        choiceDialog("CLOCK SOURCE", "FT8 and JS8 need the clock within about a second.", null, ch);
+    }
+
+    private void setClock(String next) {
         prefs.edit().putString(KEY_CLOCK, next).apply();
         if (next.equals(Clock.GPS) && !Clock.locationPermitted(this)) {
             requestLocation();
             return;
         }
         Clock.setSource(this, next);
-        String what = next.equals(Clock.GPS) ? "GPS time (needs a view of the sky)"
-                : next.equals(Clock.NTP) ? "internet time (needs Wi-Fi or data)" : "the phone's own clock";
+        String what;
+        switch (next) {
+            case Clock.GPS: what = "GPS time (needs a view of the sky)"; break;
+            case Clock.NTP: what = "internet time (needs Wi-Fi or data)"; break;
+            case Clock.WWV: what = Receiver.get().isRunning()
+                    ? "listening for WWV. Tune the radio to WWV (5, 10 or 15 MHz, USB/AM) for about 2 minutes"
+                    : "WWV. Press START with the radio on WWV (5, 10 or 15 MHz)"; break;
+            default: what = "the phone's own clock";
+        }
         showMessage("Clock: " + what, HOT);
         render(false);
         handler.postDelayed(() -> render(false), 3500);
@@ -1898,7 +2007,15 @@ public class MainActivity extends Activity implements Receiver.Listener, TxEngin
             return false;
         }
         TxEngine tx = TxEngine.get();
-        if (tx.useRts) {
+        if (tx.bluetooth() && BtAudio.deviceName(this) == null) {
+            showMessage("No Bluetooth radio connected (RADIO 3 is set to Bluetooth)", ALERT);
+            return false;
+        }
+        if (tx.btRadio() && BtRadio.paired(this).isEmpty()) {
+            showMessage("No BTech / Radioddity / Vero radio paired (RADIO 3)", ALERT);
+            return false;
+        }
+        if (tx.useRts && !tx.bluetooth() && !tx.btRadio()) {
             if (UsbPtt.find(this) == null) {
                 showMessage("DigiRig PTT not found. Plug it in, or set PTT to radio VOX (TRANSMIT 2)", ALERT);
                 return false;
@@ -1969,6 +2086,14 @@ public class MainActivity extends Activity implements Receiver.Listener, TxEngin
 
     private void togglePtt() {
         TxEngine tx = TxEngine.get();
+        if (link().equals("btech")) {
+            showMessage("The Bluetooth radio keys itself when PocketHF sends audio. Nothing to set.", HOT);
+            return;
+        }
+        if (BtAudio.selected(this)) {
+            showMessage("Over Bluetooth the radio's VOX keys it. Turn VOX on in the radio.", HOT);
+            return;
+        }
         tx.useRts = !tx.useRts;
         prefs.edit().putString(KEY_PTT, tx.useRts ? "rts" : "vox").apply();
         showMessage(tx.useRts ? "PTT: DigiRig keys the radio (RTS line)" : "PTT: the radio's VOX keys itself on the audio", HOT);
@@ -2867,7 +2992,15 @@ public class MainActivity extends Activity implements Receiver.Listener, TxEngin
             return false;
         }
         TxEngine tx = TxEngine.get();
-        if (tx.useRts) {
+        if (tx.bluetooth() && BtAudio.deviceName(this) == null) {
+            showMessage("No Bluetooth radio connected (RADIO 3 is set to Bluetooth)", ALERT);
+            return false;
+        }
+        if (tx.btRadio() && BtRadio.paired(this).isEmpty()) {
+            showMessage("No BTech / Radioddity / Vero radio paired (RADIO 3)", ALERT);
+            return false;
+        }
+        if (tx.useRts && !tx.bluetooth() && !tx.btRadio()) {
             if (UsbPtt.find(this) == null) {
                 showMessage("DigiRig PTT not found. Plug it in, or set PTT to radio VOX (TRANSMIT 2)", ALERT);
                 return false;

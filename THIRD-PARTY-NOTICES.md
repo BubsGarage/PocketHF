@@ -18,6 +18,29 @@ PocketHF includes work from these projects. Their licenses are kept in `docs/`.
 - https://github.com/JS8Call-improved/JS8Call-improved (commit a455f08). License: `docs/GPL-3.0.txt`.
 - JS8Call builds on WSJT-X by Joe Taylor K1JT and the WSJT-X team (GPL-3.0).
 
+## js8core
+- Used for: JS8's deeper decode passes in `core/Js8.java` (soft likelihoods, erasure retries) and
+  `core/Osd.java` (ordered statistics decoding, reliability refinement, and js8core's acceptance
+  limits), ported to Java.
+- Copyright (c) 2025 js8core contributors (Kelly-Shane Fuller). MIT License.
+- https://github.com/JS8Call-improved/JS8Core. License: `docs/js8core-LICENSE.txt`.
+
+## GPS UTC Clock + WWV Decoder
+- Used for: the WWV / WWVH clock (`core/WwvDecoder.java`, a Java port of `lib/wwv/wwv_decoder.dart`
+  and the path delay from `wwv_signal.dart`).
+- Copyright (c) 2026 Robert Russo (Doodle comms). MIT License.
+- https://github.com/doodlecomms/gps_utc_clock. License: `docs/gps_utc_clock-LICENSE.txt`.
+
+## HTCommander and benlink
+- Used for: the BTech UV-Pro / GA-5WB / VR-N76 Bluetooth audio link (`BtRadio.java`: the audio
+  channel, framing and connect order) and the SBC codec (`core/Sbc.java`, a Java port of
+  HTCommander's `radio_audio_codec.cpp` and its tables). Test vectors in `tools/sbc_google_vectors.txt`
+  come from HTCommander's tests (originally Google's libsbc).
+- HTCommander: Copyright Ylian Saint-Hilaire. Apache License 2.0. https://github.com/Ylianst/HTCommander.
+  License: `docs/HTCommander-LICENSE.txt`.
+- benlink: Copyright Kyle Husmann. Apache License 2.0. https://github.com/khusmann/benlink.
+  License: `docs/benlink-LICENSE.txt`.
+
 ## ZBM2 CW Tool
 - Used for: the CW decoder (`core/CwDecoder.java`, a Java port of `decoder.py`) and the Morse
   tables (`core/Morse.java`, from `morse.py`).

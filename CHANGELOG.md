@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.2.0
+- Bluetooth that works with the BTech UV-Pro family (UV-Pro, UV-50Pro, GMRS-Pro, Radioddity
+  GA-5WB, Vero VR-N76). RADIO 3 lists your paired radios. PocketHF uses the radio's own Bluetooth
+  audio channel (SBC, 32 kHz), the same one PocketRepeater-style apps use for control, and sending
+  audio keys the radio, so there's no VOX and no cable. Set the radio's squelch to 0.
+- The 1.1.0 headset link stays as "Bluetooth headset audio" for other radios.
+- JS8 decodes weaker signals: after belief propagation fails, PocketHF now tries longer decoding,
+  each end erased, soft likelihoods, and ordered statistics decoding, from js8core. In tests that's
+  about 1 dB deeper on every speed, with no false decodes on noise.
+- Clock from WWV / WWVH by radio (CONFIG 3): listens for the second ticks and the minute tone and
+  sets PocketHF's own clock, never the phone's. No GPS or internet needed.
+- Clock source (CONFIG 3) is now a menu instead of cycling.
+- Credits for js8core, GPS UTC Clock, HTCommander and benlink.
+
+## 1.1.0
+- Bluetooth radios (experimental): RADIO 3, Radio link, picks DigiRig / USB or Bluetooth. A radio
+  paired as a Bluetooth headset carries receive and transmit audio; the radio's VOX keys it.
+  PocketHF turns off the phone's call processing (echo cancel, noise suppression, auto volume)
+  where the phone allows, and says so when it can't. Works with 16 kHz and 8 kHz Bluetooth audio.
+
 ## 1.0.1
 - JS8: GhostNet frequencies built in. The JS8 band menu has GN 80m (3.575), GN 40m (7.107) and
   GN 20m (14.107), the nets in S2 Underground's GhostNet plan, which aren't the usual JS8 spots.

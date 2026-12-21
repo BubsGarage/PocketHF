@@ -19,7 +19,7 @@ import com.bubsgarage.pockethf.core.Sntp;
  * can be set from the decodes' average DT.
  */
 final class Clock {
-    static final String GPS = "gps", NTP = "internet", PHONE = "phone";
+    static final String GPS = "gps", NTP = "internet", PHONE = "phone", WWV = "wwv";
 
     private static volatile long sourceOffset = 0;      // from GPS / NTP
     private static volatile long nudge = 0;             // manual / from decodes
@@ -59,6 +59,9 @@ final class Clock {
         String st = state;
         if (st.startsWith("GPS: phone is ")) return "GPS " + st.substring(14).replace(" off", "");
         if (st.startsWith("internet: phone is ")) return "NTP " + st.substring(19).replace(" off", "");
+        if (st.startsWith("WWV: phone is ")) return "WWV " + st.substring(14).replace(" off", "");
+        if (st.startsWith("WWV: listening")) return "listening WWV";
+        if (st.startsWith("WWV: no")) return "no WWV heard";
         switch (st) {
             case "phone clock as-is": return "phone clock";
             case "needs location permission": return "needs location";
@@ -78,6 +81,7 @@ final class Clock {
     }
 
     static boolean synced() {
+        if (source.equals(WWV)) return lastSync > 0 && SystemClock.elapsedRealtime() - lastSync < 6 * 3600_000L;   // the phone drifts slowly
         return source.equals(PHONE) || (lastSync > 0 && SystemClock.elapsedRealtime() - lastSync < 30 * 60_000L);
     }
 
@@ -105,6 +109,9 @@ final class Clock {
                 break;
             case NTP:
                 syncNtp();
+                break;
+            case WWV:
+                startWwv(ctx);
                 break;
             default:
                 state = "phone clock as-is";
@@ -192,6 +199,31 @@ final class Clock {
             }
             state = "no internet time (offline?)";
         }, "sntp").start();
+    }
+
+    /** Listen for WWV / WWVH on the receiver's audio (up to about 2.5 minutes). WWV is never resynced on its own. */
+    static void startWwv(Context ctx) {
+        String grid = ctx.getSharedPreferences(MainActivity.PREFS, Context.MODE_PRIVATE).getString(MainActivity.KEY_GRID, "");
+        state = "WWV: listening (tune to WWV)";
+        Receiver.get().startWwv(new WwvSync(grid));
+    }
+
+    static void wwvProgress(int seconds, String why) {
+        if (!source.equals(WWV)) return;
+        state = "WWV: listening " + seconds + "s: " + why;
+    }
+
+    static void wwvResult(com.bubsgarage.pockethf.core.WwvDecoder.Result r) {
+        if (!source.equals(WWV)) return;
+        sourceOffset = Math.round(-r.clockErrorS * 1000);
+        lastSync = SystemClock.elapsedRealtime();
+        state = String.format(java.util.Locale.US, "WWV: phone is %+.2f s off", r.clockErrorS)
+                + (r.minuteFound ? "" : " (to the second only)");
+    }
+
+    static void wwvFailed(String why) {
+        if (!source.equals(WWV)) return;
+        state = "WWV: not heard: " + why;
     }
 
     static void refreshLater(Context ctx, long ms) {

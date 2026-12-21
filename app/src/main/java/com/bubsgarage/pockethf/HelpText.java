@@ -104,6 +104,20 @@ final class HelpText {
     };
 
     private static final String[] TX = {
+            "# BLUETOOTH RADIOS",
+            "RADIO 3 picks the radio link: DigiRig / USB, a BTech-family radio over Bluetooth, or Bluetooth headset audio.",
+            "BTECH UV-PRO FAMILY (UV-Pro, UV-50Pro, GMRS-Pro, Radioddity GA-5WB, Vero VR-N76):",
+            "1. Pair the radio in Android's Bluetooth settings. Close PocketRepeater or any other app using it.",
+            "2. RADIO 3: pick Bluetooth: (your radio). Allow Nearby devices if Android asks.",
+            "3. Set the radio's squelch to 0 (open). It only sends audio while the squelch is open.",
+            "4. START. The status shows INPUT BT radio (name). Sending keys the radio by itself: no VOX, no cable.",
+            "- Audio and keying both go over the radio's own Bluetooth audio channel (SBC, 32 kHz).",
+            "- Bluetooth adds a little delay. If DT on decodes sits off zero, CONFIG 4 lines it up.",
+            "- These are VHF/UHF radios: try 2m FT8 (144.174) or 70cm.",
+            "OTHER RADIOS (headset audio, experimental):",
+            "- Pair the radio as audio, pick Bluetooth headset audio, and turn the radio's VOX on: headset audio can't key it.",
+            "- It's phone-call audio (16 kHz, or 8 kHz on older phones): fine for FT8, JS8 and CW, weaker for wide signals.",
+            "",
             "# BEFORE THE FIRST TRANSMISSION",
             "1. Set your callsign (CONFIG 1) and check your grid (CONFIG 2).",
             "2. PTT (TRANSMIT 2): DigiRig RTS keys the radio through the cable. Pick radio VOX only if your radio keys itself on audio.",
@@ -261,13 +275,15 @@ final class HelpText {
             "# CLOCK SOURCES (CONFIG 3)",
             "- GPS: uses the satellite time. Works in the field with no signal. Needs location permission and a view of the sky.",
             "- INTERNET: asks a time server. Needs Wi-Fi or data, and is off in off-grid mode.",
+            "- WWV: sets PocketHF's clock from WWV or WWVH by radio (2.5, 5, 10, 15 or 20 MHz). Tune in, USB or AM, START, and pick WWV. "
+                    + "It listens up to 2.5 minutes for the second ticks and the minute tone. Only PocketHF's clock changes, never the phone's.",
             "- PHONE: trusts the phone's own clock (fine when it has a cell signal).",
             "",
             "# DT",
             "Every decode shows DT. If most of them are around +1.0 or -1.0, your clock is off by that much. "
                     + "CONFIG 4 lines the clock up with the decodes in one tap.",
             "",
-            "> PocketHF re-checks GPS and internet time every 30 minutes while it's open.",
+            "> PocketHF re-checks GPS and internet time every 30 minutes while it's open. WWV holds for 6 hours; pick it again to re-listen.",
     };
 
     private static final String[] JS8 = {
@@ -330,6 +346,10 @@ final class HelpText {
             "- FT8/FT4 decoder: a Java port of ft8_lib by Karlis Goba (MIT License), which follows WSJT-X by K1JT and team.",
             "- JS8: built from JS8Call by Jordan Sherer KN4CRD, via JS8Call-improved (GPL-3.0).",
             "- CW decoder: a Java port of the classic decoder in ZBM2 CW Tool by Deric Knight KO6EJV / ZBM2 Industries (MIT License).",
+            "- JS8 deeper decoding (soft likelihoods, ordered statistics decoding): from js8core by Kelly-Shane Fuller (MIT License).",
+            "- WWV clock: a Java port of the WWV decoder in GPS UTC Clock by Robert Russo, Doodle comms (MIT License).",
+            "- Bluetooth radio audio (BTech UV-Pro family): protocol and SBC codec from HTCommander by Ylian Saint-Hilaire "
+                    + "and benlink by Kyle Husmann (Apache License 2.0).",
             "- PSK31 Varicode: G3PLX's table (checked against fldigi).",
             "- POTA self-spot and park finder: modeled on ZBM2 Field Tools in hConsole by KO6EJV (MIT License).",
             "- Map outlines: world.geo.json (public domain, from Natural Earth).",

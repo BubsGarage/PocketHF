@@ -1,8 +1,8 @@
 package com.bubsgarage.pockethf.core;
 
 /**
- * Converts the phone's capture rate (48000, 44100, 22050 or 16000 Hz) down to the 12000 Hz the
- * decoders use: a windowed-sinc low-pass at 4.8 kHz, then linear interpolation at the new rate.
+ * Converts the phone's capture rate (48000, 44100, 22050 or 16000 Hz, or 8000 Hz from Bluetooth)
+ * to the 12000 Hz the decoders use: a windowed-sinc low-pass at 4.8 kHz, then linear interpolation at the new rate.
  * After the low-pass the signal has nothing near 6 kHz, so the interpolation adds no aliasing
  * that matters for FT8/FT4 (all of it lives below 3 kHz).
  */
@@ -22,7 +22,7 @@ public final class Resampler {
     public Resampler(int inRate) {
         this.inRate = inRate;
         this.step = inRate / (double) OUT_RATE;
-        double fc = 4800.0 / inRate;     // cutoff as a fraction of the input rate
+        double fc = Math.min(4800.0, 0.45 * inRate) / inRate;   // cutoff as a fraction of the input rate (8 kHz Bluetooth: 3.6 kHz)
         double sum = 0;
         for (int i = 0; i < TAPS; i++) {
             int m = i - (TAPS - 1) / 2;
