@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.0
+- Radio handoff: connecting to a Bluetooth radio now asks PocketPacket and PocketRepeater to let go of it first,
+  so there's no more force stopping. If the other app is in the middle of something, you're asked
+  before it's cut off. All the apps need this update for it to work between them.
+- Swiping PocketHF away from recent apps now disconnects the Bluetooth radio. RADIO 5 (Keep BT when
+  closed) turns that off.
+- If the radio can't be reached, there's a shortcut to Android's app settings, for when an app that
+  isn't one of these has it.
+
 ## 1.2.0
 - Bluetooth that works with the BTech UV-Pro family (UV-Pro, UV-50Pro, GMRS-Pro, Radioddity
   GA-5WB, Vero VR-N76). RADIO 3 lists your paired radios. PocketHF uses the radio's own Bluetooth

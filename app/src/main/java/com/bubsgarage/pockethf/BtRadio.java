@@ -86,7 +86,10 @@ final class BtRadio {
     }
 
     // ------------------------------------------------------------ connection
-    private BluetoothSocket socket;
+    private volatile BluetoothSocket socket;
+    private volatile boolean connecting, cancelled;
+    private volatile BluetoothSocket trying;       // the attempt in progress, so a handoff can cut it short
+    private volatile String address = "";
     private InputStream in;
     private OutputStream outStream;
     private Thread reader;
@@ -129,6 +132,7 @@ final class BtRadio {
         try {
             dev = a.getRemoteDevice(addr);
             name = dev.getName() == null ? addr : dev.getName();
+            address = addr;
         } catch (RuntimeException e) {
             return "Bad radio address " + addr;
         }
@@ -136,10 +140,28 @@ final class BtRadio {
             a.cancelDiscovery();
         } catch (SecurityException ignored) {
         }
-        BluetoothSocket s = connect(dev);
+        String taken = RadioHandoff.claimQuietly(c, addr, name);
+        if (taken != null) return taken;
+        BluetoothSocket s;
+        cancelled = false;
+        connecting = true;
+        RadioHandoff.setHolder(handoff);
+        try {
+            s = connect(dev);
+            if (s != null && cancelled) {
+                try {
+                    s.close();
+                } catch (IOException ignored) {
+                }
+                s = null;
+            }
+            socket = s;
+        } finally {
+            connecting = false;
+        }
+        if (cancelled) return "Stopped";
         if (s == null) return "Couldn't reach " + name + "'s audio channel. Is it on, in range, and not busy with another app?";
         try {
-            socket = s;
             in = s.getInputStream();
             outStream = s.getOutputStream();
         } catch (IOException e) {
@@ -155,6 +177,52 @@ final class BtRadio {
         reader.start();
         return null;
     }
+
+    /** Lets the other HRL apps take the Bluetooth radio (RadioHandoff). */
+    private final RadioHandoff.Holder handoff = new RadioHandoff.Holder() {
+        @Override
+        public boolean holding() {
+            return connecting || socket != null;
+        }
+
+        @Override
+        public String address() {
+            return address;
+        }
+
+        @Override
+        public String name() {
+            return name;
+        }
+
+        @Override
+        public String busy() {
+            TxEngine tx = TxEngine.get();
+            if (tx.keyed()) return "transmitting";
+            if (tx.seq().active()) return tx.seq().cqMode() ? "calling CQ" : "in a contact";
+            return tx.busy() ? "about to transmit" : null;
+        }
+
+        @Override
+        public boolean locked() {
+            return false;
+        }
+
+        @Override
+        public void release(Context c) {
+            cancelled = true;
+            BluetoothSocket t = connecting ? trying : null;
+            if (t != null) {
+                try {
+                    t.close();
+                } catch (IOException ignored) {
+                }
+            }
+            TxEngine.get().halt();
+            Receiver.get().stop();
+            ReceiverService.stop(c);
+        }
+    };
 
     synchronized void release() {
         if (users == 0) return;
@@ -179,6 +247,7 @@ final class BtRadio {
     private BluetoothSocket connect(BluetoothDevice dev) {
         BluetoothSocket s;
         if ((s = attempt(() -> dev.createInsecureRfcommSocketToServiceRecord(AUDIO_UUID))) != null) return s;
+        if (cancelled) return null;
         if ((s = attempt(() -> dev.createRfcommSocketToServiceRecord(AUDIO_UUID))) != null) return s;
         return null;
     }
@@ -191,6 +260,8 @@ final class BtRadio {
         BluetoothSocket s = null;
         try {
             s = m.make();
+            trying = s;
+            if (cancelled) throw new IOException("stopped");
             s.connect();
             return s;
         } catch (Exception e) {

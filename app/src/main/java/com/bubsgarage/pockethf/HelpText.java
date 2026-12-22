@@ -107,7 +107,7 @@ final class HelpText {
             "# BLUETOOTH RADIOS",
             "RADIO 3 picks the radio link: DigiRig / USB, a BTech-family radio over Bluetooth, or Bluetooth headset audio.",
             "BTECH UV-PRO FAMILY (UV-Pro, UV-50Pro, GMRS-Pro, Radioddity GA-5WB, Vero VR-N76):",
-            "1. Pair the radio in Android's Bluetooth settings. Close PocketRepeater or any other app using it.",
+            "1. Pair the radio in Android's Bluetooth settings. PocketPacket and PocketRepeater let go of it by themselves; close any other app using it.",
             "2. RADIO 3: pick Bluetooth: (your radio). Allow Nearby devices if Android asks.",
             "3. Set the radio's squelch to 0 (open). It only sends audio while the squelch is open.",
             "4. START. The status shows INPUT BT radio (name). Sending keys the radio by itself: no VOX, no cable.",

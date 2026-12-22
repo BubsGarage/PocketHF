@@ -82,6 +82,7 @@ public class MainActivity extends Activity implements Receiver.Listener, TxEngin
 
     static final String PREFS = "pockethf";
     static final String KEY_CALL = "call";
+    static final String KEY_BT_KEEP = "btKeep";         // stay on the Bluetooth radio after the app is swiped away
     static final String KEY_GRID = "grid";
     static final String KEY_THEME = "theme";
     static final String KEY_CRT = "crt";
@@ -292,6 +293,10 @@ public class MainActivity extends Activity implements Receiver.Listener, TxEngin
         KbSession.get().setListener(this);
         Js8Session.get().setListener(this);
         Alerts.listener = this::onCalled;
+        RadioHandoff.setScreen(t -> {
+            showMessage(t, ALERT);
+            if (!booting) render(false);
+        });
         IntentFilter usbF = new IntentFilter(UsbPtt.ACTION_PERMISSION);
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(usbReceiver, usbF, Context.RECEIVER_NOT_EXPORTED);
         else registerReceiver(usbReceiver, usbF);
@@ -315,6 +320,7 @@ public class MainActivity extends Activity implements Receiver.Listener, TxEngin
 
     @Override
     protected void onPause() {
+        RadioHandoff.setScreen(null);
         Receiver.get().setListener(null);
         TxEngine.get().setListener(null);
         KbSession.get().setListener(null);
@@ -401,6 +407,7 @@ public class MainActivity extends Activity implements Receiver.Listener, TxEngin
             if (TxEngine.get().seq().active()) TxEngine.get().halt();
             ReceiverService.stop(this);
             if (!status.equals("Stopped")) showMessage(status, ALERT);
+            if (status.startsWith("Couldn't reach")) RadioHandoff.offerAppSettings(this, status);
         } else if (status.startsWith("No audio")) {
             showMessage(status, ALERT);
         }
@@ -671,6 +678,13 @@ public class MainActivity extends Activity implements Receiver.Listener, TxEngin
             Receiver.get().clearHistory();
             Js8Session.get().chat.clear();
             showMessage("Decodes cleared", HOT);
+            render(false);
+        }));
+        boolean keep = prefs.getBoolean(KEY_BT_KEEP, false);
+        rd.add(item(sR, 5, "Keep BT when closed", SEC0, keep ? "[ON]" : "[OFF]", keep ? HOT : DIM, c -> {
+            prefs.edit().putBoolean(KEY_BT_KEEP, !keep).apply();
+            showMessage(!keep ? "Swiping PocketHF away leaves the Bluetooth radio connected"
+                    : "Swiping PocketHF away disconnects the Bluetooth radio", HOT);
             render(false);
         }));
         section(rows, sR, 'R', "RADIO", rd);
@@ -1669,8 +1683,38 @@ public class MainActivity extends Activity implements Receiver.Listener, TxEngin
     private boolean pendingBt;
     private static final int REQ_BT = 47;
 
+    private boolean claiming;          // waiting for another HRL app to let go of the radio
+
     private void beginReceiver() {
-        ReceiverService.start(this);
+        if (!link().equals("btech") || Receiver.get().isRunning()) {
+            beginReceiverNow();
+            return;
+        }
+        if (claiming) return;
+        claiming = true;
+        showMessage("Getting the radio...", HOT);
+        String addr = prefs.getString(BtRadio.KEY_ADDR, ""), name = "";
+        for (BtRadio.Found f : BtRadio.paired(this)) {
+            if (addr.isEmpty()) addr = f.address;
+            if (f.address.equals(addr)) name = f.name;
+        }
+        RadioHandoff.claim(this, addr, name, () -> {
+            claiming = false;
+            if (!isFinishing() && !isDestroyed()) beginReceiverNow();
+        }, why -> {
+            claiming = false;
+            showMessage(why == null ? "Not connected" : why, why == null ? DIM : ALERT);
+            render(false);
+        });
+    }
+
+    private void beginReceiverNow() {
+        try {
+            ReceiverService.start(this);
+        } catch (IllegalStateException e) {       // the app went to the background while we waited for the radio
+            showMessage("Open PocketHF and start the receiver again", ALERT);
+            return;
+        }
         if (link().equals("btech")) {
             showMessage("Connecting to the radio over Bluetooth... Radio: " + dialLine(), HOT);
             handler.postDelayed(() -> render(false), 1500);

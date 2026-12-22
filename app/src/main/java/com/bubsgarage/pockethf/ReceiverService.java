@@ -60,6 +60,17 @@ public class ReceiverService extends Service {
         return START_NOT_STICKY;
     }
 
+    /** Swiped away from recent apps: let go of the Bluetooth radio, unless the user wants it kept. */
+    @Override
+    public void onTaskRemoved(Intent rootIntent) {
+        boolean keep = getSharedPreferences(MainActivity.PREFS, MODE_PRIVATE).getBoolean(MainActivity.KEY_BT_KEEP, false);
+        if (BtRadio.selected(this) && !keep) {
+            TxEngine.get().halt();
+            stopSelf();
+        }
+        super.onTaskRemoved(rootIntent);
+    }
+
     @Override
     public void onDestroy() {
         Receiver.get().stop();
