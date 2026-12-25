@@ -59,6 +59,10 @@ public final class CwDecoder implements Modem {
     private Sink sink;
 
     private static final double MERGE = 0.3;
+    /** Silence (ms) after which the next keying counts as the start of a new transmission. */
+    private static final double QUIET_MS = 1500;
+    /** The current character began right after a long silence (an FM squelch or key-up click lands here). */
+    private boolean leadIn;
     private static final double SHORT_MAX = 0.62;
     private static final double SN_CAL = 19.0;
 
@@ -497,6 +501,7 @@ public final class CwDecoder implements Modem {
             return;
         }
         commitMark(out);
+        if (space > QUIET_MS && cur.isEmpty()) leadIn = true;
         if (!charDone && space < 2 * dit) {
             spaces.add(space);
             trim(spaces, 24);
@@ -516,7 +521,8 @@ public final class CwDecoder implements Modem {
     private void keyUp(List<String> out) {
         double mark = t - tEdge;
         key = false;
-        if (mark < Math.max(10.0, 0.25 * dit) && pmark == null) {   // glitch
+        // glitch: much shorter than a dit (once the speed is known, under 40% of one)
+        if (mark < Math.max(10.0, (locked ? 0.4 : 0.25) * dit) && pmark == null) {
             tEdge = prevEdge;
             if (pending != null && !pending.isEmpty() && pending.get(pending.size() - 1)[0] == 0) pending.remove(pending.size() - 1);
             return;
@@ -554,6 +560,16 @@ public final class CwDecoder implements Modem {
     }
 
     private void emitChar(List<String> out) {
+        boolean lead = leadIn;
+        leadIn = false;
+        if (lead && locked && cur.size() == 1 && cur.get(0) < 2 * dit) {
+            // A lone dit right after silence: the other station's key-up click or the FM squelch
+            // opening, not an E. Overs start with CQ, a call or R, almost never with E.
+            cur.clear();
+            charDone = true;
+            wordDone = true;    // and no space after it
+            return;
+        }
         if (!cur.isEmpty() && pending == null) {
             if (confident || marks.size() < 8 || open) {
                 String ch = classify(cur);

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.1
+- CW: no more stray E at the start of every incoming line. On FM (2m CW and the like), the other
+  station's key-up click or your squelch opening came out as one dit, an E. A lone dit right after
+  a pause of 1.5 seconds or more is now dropped, and very short glitches inside characters are ignored.
+- New CwTest check: overs that each start with a key-up burst decode with no leading E.
+
 ## 1.3.0
 - Radio handoff: connecting to a Bluetooth radio now asks PocketPacket and PocketRepeater to let go of it first,
   so there's no more force stopping. If the other app is in the middle of something, you're asked

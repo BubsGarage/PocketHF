@@ -11,6 +11,7 @@ public class CwTest {
         String msg = "CQ CQ DE N0CALL N0CALL PSE K  N0CALL DE W1AW UR RST 579 579 NAME BOB QTH NEWINGTON CT BK";
         double[][] cases = {{20, 700, 20, 0}, {13, 600, 10, 0}, {28, 850, 10, 0}, {18, 1200, 3, 0}, {22, 500, 3, 1}, {16, 900, 6, 1}};
         for (double[] c : cases) loop(msg, c[0], c[1], c[2], c[3] > 0);
+        overs();
         if (a.length > 0) wav(new File(a[0]));
         System.out.println(fails == 0 ? "ALL PASSED" : fails + " FAILED");
         if (fails > 0) System.exit(1);
@@ -41,6 +42,50 @@ public class CwTest {
         boolean ok = cer < (snrDb >= 10 ? 0.05 : snrDb >= 0 ? 0.12 : 0.25) && Math.abs(d.wpm() - wpm) < wpm * 0.2;
         System.out.printf("  %2.0f WPM %4.0f Hz %+3.0f dB%s -> tone %4.0f, %4.1f WPM, char errors %4.1f%% %s%n    %s%n",
                 wpm, hz, snrDb, tapped ? " tap" : "    ", d.tone(), d.wpm(), cer * 100, ok ? "ok" : "BAD", g);
+        if (!ok) fails++;
+    }
+
+    /**
+     * FM-style overs: each starts after a pause with a short burst (the squelch opening or the
+     * key-up click, here a 60 ms tone at the CW pitch), then the message after a word gap or
+     * just a character gap. The burst must not come out as a leading E.
+     */
+    static void overs() {
+        int fs = 12000;
+        double wpm = 16, hz = 704, amp = 0.3, sigma = 0.02;
+        String[] msgs = {"CQ CQ DE N0CALL N0CALL K", "R UR RST 599 599 BK", "COPY COPY BK", "TNX FER QSO 73 SK"};
+        int[] gapMs = {450, 230, 450, 230};
+        Random r = new Random(11);
+        java.util.List<Float> all = new java.util.ArrayList<>();
+        for (int i = 0; i < fs * 2; i++) all.add((float) (r.nextGaussian() * sigma));
+        for (int k = 0; k < msgs.length; k++) {
+            for (int i = 0; i < fs * 3; i++) all.add((float) (r.nextGaussian() * sigma));           // pause between overs
+            int burst = fs * 60 / 1000;
+            for (int i = 0; i < burst; i++) all.add((float) (Math.sin(2 * Math.PI * hz * i / fs) * amp * 1.4 + r.nextGaussian() * sigma));
+            for (int i = 0; i < fs * gapMs[k] / 1000; i++) all.add((float) (r.nextGaussian() * sigma));
+            for (float v : CwKeyer.synthesize(msgs[k], wpm, hz, fs).samples) all.add((float) (v * amp + r.nextGaussian() * sigma));
+        }
+        for (int i = 0; i < fs * 2; i++) all.add((float) (r.nextGaussian() * sigma));
+        float[] x = new float[all.size()];
+        for (int i = 0; i < x.length; i++) x[i] = all.get(i);
+        // first over again without the burst, to lock the speed like a real QSO already under way
+        CwDecoder d = new CwDecoder(fs, hz);
+        StringBuilder got = new StringBuilder();
+        d.setSink(got::append);
+        float[] warm = CwKeyer.synthesize("CQ CQ DE W1AW W1AW K  ", wpm, hz, fs).samples;
+        for (int i = 0; i < warm.length; i++) warm[i] = (float) (warm[i] * amp + r.nextGaussian() * sigma);
+        feed(d, warm);
+        got.setLength(0);
+        feed(d, x);
+        d.flush();
+        String g = got.toString().trim().replaceAll(" +", " ");
+        String want = String.join(" ", msgs);
+        boolean leadingE = g.startsWith("E") || g.contains(" E") && !want.contains(" E");
+        for (String m : msgs) if (g.contains("E" + m.substring(0, 3))) leadingE = true;
+        double cer = cer(want, g);
+        boolean ok = !leadingE && cer < 0.05;
+        System.out.printf("  overs with key-up bursts -> char errors %4.1f%%%s %s%n    %s%n", cer * 100,
+                leadingE ? ", leading E" : "", ok ? "ok" : "BAD", g);
         if (!ok) fails++;
     }
 
