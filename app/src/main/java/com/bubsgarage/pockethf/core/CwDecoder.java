@@ -263,6 +263,7 @@ public final class CwDecoder implements Modem {
                 im += v * refIm[k];
             }
             double mag = Math.sqrt(re * re + im * im) / win;
+            if (!Double.isFinite(mag)) mag = env;     // impossible reading: hold the last level, keep the clock going
             step(mag, out);
             pos += hop;
         }
@@ -521,8 +522,10 @@ public final class CwDecoder implements Modem {
     private void keyUp(List<String> out) {
         double mark = t - tEdge;
         key = false;
-        // glitch: much shorter than a dit (once the speed is known, under 40% of one)
-        if (mark < Math.max(10.0, (locked ? 0.4 : 0.25) * dit) && pmark == null) {
+        // glitch: much shorter than a dit (once the speed is known, under half of one up to 40 ms, and always under 40%)
+        // (before then, under a third of the guessed dot and under 40 ms); its time goes back to the gap
+        double glitch = locked ? Math.max(0.4 * dit, Math.min(0.5 * dit, 40.0)) : Math.min(dit / 3, 40.0);
+        if (mark < Math.max(10.0, glitch) && pmark == null) {
             tEdge = prevEdge;
             if (pending != null && !pending.isEmpty() && pending.get(pending.size() - 1)[0] == 0) pending.remove(pending.size() - 1);
             return;
@@ -705,7 +708,30 @@ public final class CwDecoder implements Modem {
         while (l.size() > n) l.remove(0);
     }
 
-    static double[] twoMeans(List<Double> vals) {
+    /**
+     * Short and long cluster centres. With 6 or more values each cluster must hold at least two,
+     * so one stray blip can't become the whole "short" group (or one long squelch tail the whole
+     * "long" group): a lone outlier is left out and the rest clustered again.
+     */
+    public static double[] twoMeans(List<Double> vals) {
+        double[] c = twoMeansRaw(vals);
+        if (vals.size() < 6) return c;
+        double mid = Math.sqrt(c[0] * c[1]);
+        int nShort = 0, nLong = 0;
+        double lo = Double.MAX_VALUE, hi = 0;
+        for (double x : vals) {
+            if (x <= mid) nShort++;
+            else nLong++;
+            lo = Math.min(lo, x);
+            hi = Math.max(hi, x);
+        }
+        if (nShort >= 2 && nLong >= 2) return c;
+        List<Double> rest = new ArrayList<>(vals);
+        rest.remove(nShort < 2 ? lo : hi);
+        return twoMeansRaw(rest);
+    }
+
+    private static double[] twoMeansRaw(List<Double> vals) {
         double[] v = new double[vals.size()];
         double c1 = 1e9, c2 = -1e9;
         for (int i = 0; i < v.length; i++) {

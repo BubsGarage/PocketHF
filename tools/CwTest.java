@@ -12,6 +12,9 @@ public class CwTest {
         double[][] cases = {{20, 700, 20, 0}, {13, 600, 10, 0}, {28, 850, 10, 0}, {18, 1200, 3, 0}, {22, 500, 3, 1}, {16, 900, 6, 1}};
         for (double[] c : cases) loop(msg, c[0], c[1], c[2], c[3] > 0);
         overs();
+        speedSplit();
+        fm(false);
+        fm(true);
         if (a.length > 0) wav(new File(a[0]));
         System.out.println(fails == 0 ? "ALL PASSED" : fails + " FAILED");
         if (fails > 0) System.exit(1);
@@ -87,6 +90,63 @@ public class CwTest {
         System.out.printf("  overs with key-up bursts -> char errors %4.1f%%%s %s%n    %s%n", cer * 100,
                 leadingE ? ", leading E" : "", ok ? "ok" : "BAD", g);
         if (!ok) fails++;
+    }
+
+    /**
+     * The WABI regression message at 18 WPM over FM, from a cold start: hiss between beeps, about 1
+     * in 40 10 ms blocks dropped to silence in the middle of the tone, and (blip=true) a stray 20 ms
+     * tone burst in a gap before the speed has locked plus another one later. It must copy exactly.
+     */
+    static void fm(boolean blip) {
+        int fs = 12000;
+        String msg = "CQ CQ CQ DE N0CALL N0CALL N0CALL K";
+        double amp = 0.3, hiss = 0.05;
+        Random r = new Random(blip ? 41 : 40);
+        float[] key = CwKeyer.synthesize(msg, 18, 700, fs).samples;
+        float[] x = new float[fs + key.length + fs * 2];
+        for (int i = 0; i < x.length; i++) x[i] = (float) (r.nextGaussian() * hiss);
+        int blk = fs / 100;
+        for (int b0 = 0; b0 < key.length; b0 += blk) {
+            boolean drop = r.nextInt(40) == 0;
+            for (int i = b0; i < Math.min(key.length, b0 + blk); i++) if (!drop) x[fs + i] += key[i] * amp;
+        }
+        if (blip) {
+            // first gap after "CQ " (and one in the second N0CALL), in silence between characters
+            for (int at : new int[]{fs + gapAfter(key, fs, 3), fs + gapAfter(key, fs, 20)}) {
+                for (int i = 0; i < fs / 50; i++) x[at + i] += (float) (Math.sin(2 * Math.PI * 700 * i / fs) * amp);
+            }
+        }
+        CwDecoder d = new CwDecoder(fs, 700);    // tuned to the station, like tapping it on the waterfall
+        StringBuilder got = new StringBuilder();
+        d.setSink(got::append);
+        feed(d, x);
+        d.flush();
+        String g = got.toString().trim().replaceAll(" +", " ");
+        boolean ok = g.equals(msg) && Math.abs(d.wpm() - 18) < 2;
+        System.out.printf("  18 WPM over FM, dropouts%s -> %.1f WPM %s%n    %s%n", blip ? " + 20 ms blips" : "", d.wpm(), ok ? "ok" : "BAD", g);
+        if (!ok) fails++;
+    }
+
+    /** One 20 ms blip among 67 ms dots and 200 ms dashes must not become the whole "short" group. */
+    static void speedSplit() {
+        java.util.List<Double> m = new java.util.ArrayList<>(java.util.Arrays.asList(20.0, 67.0, 200.0, 66.0, 201.0, 68.0, 199.0, 67.0, 65.0));
+        double[] c = CwDecoder.twoMeans(m);
+        boolean ok = Math.abs(c[0] - 67) < 5 && Math.abs(c[1] - 200) < 10;
+        System.out.printf("  speed split with a 20 ms blip -> dot %.0f ms, dash %.0f ms %s%n", c[0], c[1], ok ? "ok" : "BAD");
+        if (!ok) fails++;
+    }
+
+    /** Sample index in the middle of the n-th silent gap of 100 ms or more in keyed audio. */
+    static int gapAfter(float[] k, int fs, int n) {
+        int quiet = 0, found = 0;
+        for (int i = 0; i < k.length; i++) {
+            if (Math.abs(k[i]) > 1e-4) {
+                quiet = 0;
+                continue;
+            }
+            if (++quiet == fs / 10 && ++found == n) return i - fs / 20;
+        }
+        return k.length / 2;
     }
 
     static void feed(CwDecoder d, float[] x) {

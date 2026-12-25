@@ -34,6 +34,9 @@ final class BtRadio {
     static final String KEY_ADDR = "btechAddr";
     /** Rough time from the radio's speaker-side audio to our phone (Bluetooth buffering). */
     static final int LATENCY_MS = 150;
+    /** Audio held back when it starts, to ride out late packets (added to the latency below). */
+    static final int JITTER_MS = 150;
+    private boolean primed;
 
     private static final BtRadio INSTANCE = new BtRadio();
 
@@ -326,7 +329,13 @@ final class BtRadio {
                 rHead = (rHead + drop) % ring.length;
                 rCount -= drop;
             }
-            int take = Math.min(n, rCount);
+            // Jitter buffer: when audio starts after a quiet spell, hold it until JITTER_MS has
+            // arrived, so a late Bluetooth packet doesn't punch a silent hole in a CW dash (or an
+            // FT8 tone) and shift everything after it. Output is silence meanwhile, which it was anyway.
+            if (rCount == 0) primed = false;
+            else if (!primed && (rCount >= Sbc.RATE * JITTER_MS / 1000
+                    || SystemClock.elapsedRealtime() - lastAudioAt > 100)) primed = true;   // a short burst that already ended
+            int take = primed ? Math.min(n, rCount) : 0;
             for (int i = 0; i < take; i++) buf[i] = ring[(rHead + i) % ring.length];
             rHead = (rHead + take) % ring.length;
             rCount -= take;
@@ -338,7 +347,7 @@ final class BtRadio {
 
     /** Wall-clock time (ms) of the first sample of the block read() just gave. */
     double firstMsOfLast(int n) {
-        return System.currentTimeMillis() - n * 1000.0 / Sbc.RATE - LATENCY_MS;
+        return System.currentTimeMillis() - n * 1000.0 / Sbc.RATE - LATENCY_MS - JITTER_MS;
     }
 
     void resetPacing() {

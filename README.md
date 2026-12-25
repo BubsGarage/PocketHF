@@ -101,6 +101,11 @@ any computer with Java 17:
     java -cp /tmp/hf SbcTest
     java -cp /tmp/hf WwvTest
 
+Replay a CW recording from the app (CW speed menu > Record CW audio) into the decoder:
+
+    adb pull /sdcard/Android/data/com.bubsgarage.pockethf/files/cw/ .
+    java -cp /tmp/hf CwReplay cw/cw-YYYYMMDD-HHMMSS.wav "TEXT THAT WAS SENT"
+
 - **FtxTest**: message packing, FT8/FT4 encode-decode round trips in noise, tones matching
   ft8_lib, and the 22 real WSJT-X recordings in ft8_lib (PocketHF decodes exactly what
   ft8_lib's own C decoder does).

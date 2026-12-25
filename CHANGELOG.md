@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.3.2
+- CW over Bluetooth (UV-Pro family): a late audio packet no longer punches a silent hole in a
+  dash and shifts everything after it. Audio is held 150 ms when it starts to ride out late
+  packets (timing is corrected for it, so FT8 DT doesn't move).
+- CW: one stray blip can't set the dot length any more. Once 6 or more beeps are in the history,
+  the short and long groups each need at least two, and blips under a third of a dot (under 40 ms)
+  are ignored even before the speed locks, with their time put back into the gap.
+- CW: impossible audio readings are skipped instead of upsetting the levels.
+- CW: Record CW audio (60 s), in the CW speed menu (tap the WPM). Saves exactly what the decoder
+  heard as a WAV in Android/data/com.bubsgarage.pockethf/files/cw, to replay with tools/CwReplay.
+- New CwTest checks: 18 WPM over FM with hiss and dropouts, the same with 20 ms blips, and the
+  short/long split with a blip in it.
+
 ## 1.3.1
 - CW: no more stray E at the start of every incoming line. On FM (2m CW and the like), the other
   station's key-up click or your squelch opening came out as one dit, an E. A lone dit right after

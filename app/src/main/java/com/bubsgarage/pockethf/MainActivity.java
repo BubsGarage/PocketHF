@@ -3013,6 +3013,17 @@ public class MainActivity extends Activity implements Receiver.Listener, TxEngin
                 renderTop();
             }));
         }
+        if (CwCapture.recording()) {
+            ch.add(new Choice("Stop recording CW audio", "saves what's been heard so far", false, () -> {
+                java.io.File f = CwCapture.stop();
+                showMessage(f == null ? "Not recording" : "Saved " + f.getName() + " (Android/data/com.bubsgarage.pockethf/files/cw)", HOT);
+            }));
+        } else {
+            ch.add(new Choice("Record CW audio (60 s)", "what the decoder hears, to replay on a computer", false, () -> {
+                java.io.File f = CwCapture.start(new java.io.File(getExternalFilesDir(null), "cw"), com.bubsgarage.pockethf.core.Resampler.OUT_RATE, 60);
+                showMessage(f == null ? "Couldn't start recording" : "Recording 60 s of CW to " + f.getName() + ". Have the other station send a known message.", f == null ? ALERT : HOT);
+            }));
+        }
         double rxWpm = KbSession.get().cw.wpm();
         choiceDialog("CW SEND SPEED", KbSession.get().cw.speedLocked()
                 ? String.format(Locale.US, "The station you're copying is sending about %.0f WPM. Match it or go slower.", rxWpm)

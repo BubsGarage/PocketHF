@@ -170,6 +170,8 @@ final class HelpText {
             "- The status line shows the tone, their speed and signal-to-noise.",
             "- Good copy needs about +3 dB S/N or better. Below that, letters start to drop.",
             "- The decoder holds back the E-T-I noise you get on an empty band until it hears real keying.",
+            "- Bad copy from a station you can hear fine? Tap the WPM, pick Record CW audio (60 s), and have them send a known message. "
+                    + "The WAV goes to Android/data/com.bubsgarage.pockethf/files/cw for replaying on a computer.",
             "",
             "# RTTY",
             "- Standard amateur RTTY: 45.45 baud, 170 Hz shift.",

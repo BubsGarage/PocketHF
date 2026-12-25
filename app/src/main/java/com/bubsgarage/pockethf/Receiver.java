@@ -302,6 +302,7 @@ final class Receiver implements SlotEngine.Listener, Spectrum.Sink {
             feedWwv(out, w, utc);
             com.bubsgarage.pockethf.core.Modem md = modem;
             if (md != null) {
+                if (md instanceof com.bubsgarage.pockethf.core.CwDecoder) CwCapture.feed(out, w);
                 if (!TxEngine.get().rxMuted()) md.process(out, w);
             } else engine.feed(out, w, utc);
             spec.feed(out, w);
@@ -469,6 +470,7 @@ final class Receiver implements SlotEngine.Listener, Spectrum.Sink {
             feedWwv(out, w, utc);
             com.bubsgarage.pockethf.core.Modem md = modem;
             if (md != null) {
+                if (md instanceof com.bubsgarage.pockethf.core.CwDecoder) CwCapture.feed(out, w);
                 if (!TxEngine.get().rxMuted()) md.process(out, w);   // don't print our own signal
             }
             else engine.feed(out, w, utc);
