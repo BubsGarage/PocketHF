@@ -149,6 +149,8 @@ final class BtRadio {
         cancelled = false;
         connecting = true;
         RadioHandoff.setHolder(handoff);
+        CommanderHost.radio = handoff;
+        CommanderLink.watch(c);
         try {
             s = connect(dev);
             if (s != null && cancelled) {

@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.4.0
+- Works with PocketCommander, the HRL widget app: it shows when PocketHF has the Bluetooth radio, and can free it up.
+
 ## 1.3.2
 - CW over Bluetooth (UV-Pro family): a late audio packet no longer punches a silent hole in a
   dash and shifts everything after it. Audio is held 150 ms when it starts to ride out late

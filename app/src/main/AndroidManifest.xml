@@ -28,6 +28,7 @@
     <queries>
         <package android:name="com.bubsgarage.pocketpacket" />
         <package android:name="com.bubsgarage.pocketrepeater" />
+        <package android:name="com.bubsgarage.pocketcommander" />
     </queries>
 
     <application
@@ -65,6 +66,11 @@
         <provider
             android:name=".RadioHandoff"
             android:authorities="${applicationId}.radio"
+            android:exported="true" />
+        <!-- tells PocketCommander (the HRL widget) what this app is doing; it turns everyone else away -->
+        <provider
+            android:name=".CommanderLink"
+            android:authorities="${applicationId}.commander"
             android:exported="true" />
     </application>
 </manifest>
